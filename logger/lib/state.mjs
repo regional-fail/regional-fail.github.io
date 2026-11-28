@@ -1,6 +1,6 @@
 // Day state: one JSON document per service date holding the baseline timetable plus everything observed.
 import { RULES } from './rules.mjs';
-import { km } from './geo.mjs';
+import { km, inCorridor } from './geo.mjs';
 import { classifyTrain } from './classify.mjs';
 import { canceledTrainsFromText } from './alerts.mjs';
 
@@ -64,14 +64,18 @@ export function currentLeg(rec, now, lateMin) {
   return idx;
 }
 
-function observe(rec, t, now) {
+function observe(rec, t, now, stops) {
   rec.listed_first ??= now;
   if (!t.reporting) { rec.listed_last = now; return; }   // listed but not running yet ("999")
   const pos = [t.lat, t.lon];
+  // SEPTA's feed sometimes reports a train at a fixed default point far off its route. The sighting and its
+  // delay still count; the bogus location is ignored (it would draw a line across the map and could make
+  // the trip look cut short).
+  const goodPos = inCorridor(pos, rec.legs, stops);
+  if (!goodPos) rec.bad_pos = (rec.bad_pos || 0) + 1;
   rec.first_seen ??= now;
-  rec.first_pos ??= pos;
+  if (goodPos) { rec.first_pos ??= pos; rec.last_pos = pos; }
   rec.last_seen = now;
-  rec.last_pos = pos;
   rec.polls = (rec.polls || 0) + 1;
   rec.late_now = t.late;
   rec.late_max = Math.max(rec.late_max ?? t.late, t.late);
@@ -81,7 +85,7 @@ function observe(rec, t, now) {
   const lastPt = rec.trail.at(-1);
   // Keep the map trail light: a new point when the delay changes, or when it moved and enough time has passed.
   const moved = lastPt && km([lastPt[1], lastPt[2]], pos) > 0.05;
-  if (!lastPt || lastPt[3] !== t.late || (moved && now - lastPt[0] >= RULES.trailMinSeconds)) rec.trail.push([now, t.lat, t.lon, t.late]);
+  if (goodPos && (!lastPt || lastPt[3] !== t.late || (moved && now - lastPt[0] >= RULES.trailMinSeconds))) rec.trail.push([now, t.lat, t.lon, t.late]);
   if (rec.legs?.length) {
     const i = currentLeg(rec, now, t.late);
     rec.cur_leg = i;
@@ -124,10 +128,10 @@ export function applyPoll(states, current, feeds, now, stops) {
     for (const t of tv.data) {
       if (!t.train) continue;
       const day = matchDay(states, t.train, now);
-      if (day) observe(day.trains[t.train], t, now);
+      if (day) observe(day.trains[t.train], t, now, stops);
       else if (t.reporting) {   // ignore stale "999" listings of old trains (SEPTA leaves canceled trains listed)
         const rec = current.extras[t.train] ||= { train: t.train, scheduled: false, legs: [] };
-        observe(rec, t, now);
+        observe(rec, t, now, stops);
       }
     }
   }

@@ -5,6 +5,7 @@ import {
   setText, el, renderRules, renderFreshness, DIRS, DIR_ORDER, dirFromKey, GRADES, gradeBadge,
 } from './common.js';
 import { emptyAgg, mergeAgg, rates, score as rawScore, SCORE } from '../lib/summary.mjs';
+import { inCorridor } from '../lib/geo.mjs';
 
 // Grades only appear once there are enough observed trips today (half the bar for one direction).
 const MIN_LINE = SCORE.minObservedToRank.today, MIN_DIR = Math.ceil(MIN_LINE / 2);
@@ -357,6 +358,8 @@ for (const b of document.querySelectorAll('.dir-toggle .seg')) b.addEventListene
 async function refresh() {
   ({ latest, day } = await loadLive());
   trains = [...Object.values(day.trains), ...Object.values(day.extras || {})];
+  // Drop GPS glitch points SEPTA's feed sometimes reports far off a train's route (same rule the logger uses).
+  for (const rec of trains) if (rec.trail?.length) rec.trail = rec.trail.filter(p => inCorridor([p[1], p[2]], rec.legs, network.stops));
   slider.min = String(day.polls?.[0]?.[0] ?? latest.updated_at);
   slider.max = String(latest.updated_at);
   if (liveMode) slider.value = slider.max;

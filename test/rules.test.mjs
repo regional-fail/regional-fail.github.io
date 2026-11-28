@@ -165,3 +165,30 @@ test('GTFS times use noon-minus-12h, so they stay right across daylight-saving c
   const q = etParts(gtfsTimeToEpoch('2026-11-23', '25:30:00') * 1000);
   assert.deepEqual([q.date, q.hour, q.minute], ['2026-11-24', 1, 30]);
 });
+
+test('route corridor: a Trenton train reported near Frazer Yard is implausible', async () => {
+  const { inCorridor } = await import('../logger/lib/geo.mjs');
+  const stops = { TRE: ['Trenton', 40.2177, -74.7543], JEF: ['Jefferson', 39.9525, -75.15806] };
+  const legs = [{ from: 'TRE', to: 'JEF' }];
+  assert.equal(inCorridor([40.034, -75.565], legs, stops), false);   // the glitch point seen in SEPTA's feed
+  assert.equal(inCorridor([40.140, -74.817], legs, stops), true);    // real position near Levittown
+  assert.equal(inCorridor([39.9539, -75.1678], legs, stops), true);  // Center City
+  assert.equal(inCorridor([0, 0], legs, stops), false);
+  assert.equal(inCorridor([40.5, -76], [], stops), true);            // no geography known: don't judge
+});
+
+test('a train that flickers to a glitch point keeps a clean trail, last position and full delay record', () => {
+  const stops = { ...STOPS, TRE: ['Trenton', 40.2177, -74.7543] };
+  const s = createDayState(schedule({ 1718: [leg('TRE', 'Inbound', 'TRE', 'CC', 0, 58)] }), T0 - 30 * MIN);
+  const real = m => [40.2177 + (39.95389 - 40.2177) * (m / 60), -74.7543 + (-75.16778 + 74.7543) * (m / 60)];
+  for (let m = 0; m <= 20; m++) {
+    const [lat, lon] = m % 3 === 0 ? [40.034, -75.565] : real(m);   // every third report is the bogus point
+    applyPoll([s], s, feeds([tv('1718', lat, lon, Math.floor(m / 2))]), T0 + m * MIN, stops);
+  }
+  const rec = s.trains['1718'];
+  assert.ok(rec.trail.every(p => p[2] > -75.2), 'no trail point at the glitch location');
+  assert.ok(rec.last_pos[1] > -75.2, 'last position is a real one');
+  assert.equal(rec.polls, 21, 'every sighting still counts');
+  assert.equal(rec.late_max, 10, 'delays from glitched reports still count');
+  assert.equal(rec.bad_pos, 7);
+});
