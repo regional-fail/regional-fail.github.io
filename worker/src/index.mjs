@@ -40,7 +40,8 @@ export class Tracker extends DurableObject {
   kvSet(k, v) { this.sql.exec('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, JSON.stringify(v)); }
 
   metaOf(state) {
-    const { trains, extras, polls, ...meta } = state;
+    // Never include our own bookkeeping (_metaSaved holds the previous copy; nesting it made rows grow without bound).
+    const { trains, extras, polls, _metaSaved, ...meta } = state;
     return JSON.stringify(meta);
   }
   saveTrain(date, kind, rec) {
@@ -59,6 +60,7 @@ export class Tracker extends DurableObject {
     const m = this.sql.exec('SELECT data FROM meta WHERE date = ?', date).toArray()[0];
     if (!m) return null;
     const state = JSON.parse(m.data);
+    delete state._metaSaved;   // clean up rows written before the fix
     state._metaSaved = m.data;
     state.trains = {}; state.extras = {};
     for (const r of this.sql.exec('SELECT kind, train, data FROM trains WHERE date = ?', date)) (r.kind === 'x' ? state.extras : state.trains)[r.train] = JSON.parse(r.data);
@@ -83,6 +85,17 @@ export class Tracker extends DurableObject {
   }
 
   // ---------- the minute poll ----------
+  /** Any failure is recorded where /health shows it, so a broken poller can't fail silently. */
+  async safePoll() {
+    try {
+      return await this.poll();
+    } catch (e) {
+      this.logError(sec(), 'poll', e.stack || e.message);
+      this.kvSet('last_failure', { t: sec(), error: String(e.message).slice(0, 300) });
+      throw e;
+    }
+  }
+
   async poll() {
     const now = sec();
     const current = currentServiceDate(now);
@@ -194,7 +207,9 @@ export class Tracker extends DurableObject {
     if (url.pathname === '/health') {
       const last = this.kvGet('last_poll');
       const polls24h = this.sql.exec('SELECT COUNT(*) AS n FROM polls WHERE t > ? AND ok = 1', now - 86400).toArray()[0].n;
-      return json({ now, last_poll: last, polls_last_24h: polls24h, expected_last_24h: 1440, open_days: [...this.states.keys()], recent_errors: this.kvGet('errors', []).slice(-10) });
+      const healthy = !!last && now - last.t < 180;
+      return json({ healthy, now, last_poll: last, minutes_since_last_poll: last ? Math.floor((now - last.t) / 60) : null, last_failure: this.kvGet('last_failure'),
+        polls_last_24h: polls24h, expected_last_24h: 1440, open_days: [...this.states.keys()], recent_errors: this.kvGet('errors', []).slice(-10) }, healthy ? 200 : 503);
     }
     return json({ error: 'not found' }, 404);
   }
@@ -204,7 +219,7 @@ const tracker = env => env.TRACKER.get(env.TRACKER.idFromName('main'));
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(tracker(env).poll());
+    ctx.waitUntil(tracker(env).safePoll());
   },
 
   async fetch(request, env, ctx) {
