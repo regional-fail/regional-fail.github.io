@@ -59,3 +59,9 @@ export function etMinuteOfDay(sec) {
 }
 
 export const nowSec = () => Math.floor(Date.now() / 1000);
+
+/** The service date trains running now mostly belong to: before 4am it is still yesterday's. */
+export function currentServiceDate(sec) {
+  const p = etParts(sec * 1000);
+  return p.hour < 4 ? addDays(p.date, -1) : p.date;
+}

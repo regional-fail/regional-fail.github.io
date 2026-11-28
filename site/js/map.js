@@ -2,7 +2,7 @@
 // Pick a line (chips) and a direction (toggle) to focus; the URL hash keeps the choice (#line=PAO&dir=in).
 import {
   loadLive, getJson, fmtTime, fmtPct, band, GHOST_COLOR, statusText, lineNames, stopName,
-  setText, el, renderRules, DIRS, DIR_ORDER, dirFromKey, GRADES, gradeBadge,
+  setText, el, renderRules, renderFreshness, DIRS, DIR_ORDER, dirFromKey, GRADES, gradeBadge,
 } from './common.js';
 import { emptyAgg, mergeAgg, rates, score as rawScore, SCORE } from '../lib/summary.mjs';
 
@@ -308,7 +308,7 @@ function renderSide() {
     }) : [el('li', { class: 'empty' }, 'None so far today. Give it time.')])),
     el('h2', {}, 'Latest right now'),
     el('ul', { class: 'mini-list' }, ...(running.length ? running.map(t => el('li', {}, el('span', { class: 'mini-dot', style: `--c:${band(t.late_now).color}` }), el('strong', {}, `${Math.max(0, t.late_now ?? 0)} min`), ` #${t.train} · ${lineNames(t, network)}`)) : [el('li', { class: 'empty' }, 'No trains running.')])),
-    el('p', { class: 'asof' }, `Data as of ${fmtTime(latest.updated_at)} ET · checked every 5 minutes`),
+    el('p', { class: 'asof' }, `Data as of ${fmtTime(latest.updated_at)} ET · checked every minute`),
   );
 }
 
@@ -318,6 +318,7 @@ function renderBanner() {
   lvl.textContent = s.traffic.level;
   lvl.style.setProperty('--lvl', LEVEL_COLOR[s.traffic.level]);
   setText('traffic-detail', `${LEVEL_QUIP[s.traffic.level]} Avg ${s.traffic.avg_late_now} min late across ${s.traffic.running} trains.`);
+  renderFreshness(latest.updated_at);
 }
 
 // ---------- time controls ----------
@@ -411,5 +412,6 @@ async function start() {
   }
   window.addEventListener('hashchange', () => { readHash(); applySelection(true); });
   setInterval(() => refresh().catch(console.error), REFRESH_MS);
+  setInterval(() => latest && renderFreshness(latest.updated_at), 30_000);
 }
 start();

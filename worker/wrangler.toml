@@ -1,0 +1,24 @@
+# Regional Fail poller: a Cloudflare Worker that checks SEPTA every minute and serves the live data.
+# Free plan: one Durable Object (SQLite storage) holds today's state; no git commits happen here.
+name = "regional-fail"
+main = "src/index.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[triggers]
+crons = ["* * * * *"]
+
+[[durable_objects.bindings]]
+name = "TRACKER"
+class_name = "Tracker"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Tracker"]
+
+[vars]
+# Per-day timetables published by the GitHub nightly job.
+SCHEDULE_BASE = "https://raw.githubusercontent.com/regional-fail/regional-fail.github.io/main/data/schedule"
+
+[observability]
+enabled = true

@@ -1,17 +1,24 @@
-# Deploying Regional Fail to GitHub
+# Deploying Regional Fail
 
-Everything runs free on a **public** GitHub repo: Actions does the logging, Pages hosts the site.
+The website and archive live on a **public** GitHub repo (free Pages + Actions). The minute-by-minute poller runs on Cloudflare's free Workers plan.
 
 ## What runs where
 
-| Workflow | When | What it does |
-|---|---|---|
-| `poll.yml` | every 5 min | Polls SEPTA, updates the `live` branch, archives finished days to `main` and `traces-YYYY` |
-| `pages.yml` | on site changes + daily | Builds and publishes the website |
-| `test.yml` | every push / PR | Runs the rule tests |
-| `yearly-release.yml` | Jan 2 | Publishes last year's data as a GitHub Release |
+| Piece | Where | When | What it does |
+|---|---|---|---|
+| Poller (`worker/`) | Cloudflare Worker + Durable Object (free plan) | every minute | Polls SEPTA, keeps today's state, serves live data at https://regional-fail.regional-fail.workers.dev/live/latest.json |
+| `nightly.yml` | GitHub Actions | ~6:30am ET (+ a retry) | Publishes per-day timetables (`data/schedule`), pulls finished days from the Worker into `data/archive` and `traces-YYYY`, one commit |
+| `pages.yml` | GitHub Actions | on site changes + daily | Builds and publishes the website |
+| `test.yml` | GitHub Actions | every push / PR | Runs the rule tests |
+| `yearly-release.yml` | GitHub Actions | Jan 2 | Publishes last year's data as a GitHub Release |
 
-Branches: `main` (code + daily archive), `live` (current state, always one commit), `traces-YYYY` (map replay data).
+No commits happen during the day. Health check: https://regional-fail.regional-fail.workers.dev/health (polls in the last 24 h vs. 1,440 expected).
+
+Redeploy the Worker after changing `logger/lib` or `worker/`:
+
+```powershell
+npx wrangler deploy --cwd worker
+```
 
 ## One-time setup
 

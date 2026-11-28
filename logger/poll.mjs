@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { paths } from './lib/paths.mjs';
-import { etParts, addDays, nowSec } from './lib/time.mjs';
+import { addDays, nowSec, currentServiceDate } from './lib/time.mjs';
 import { scheduleForDate } from './lib/gtfs.mjs';
 import { fetchAll } from './lib/septa.mjs';
 import { createDayState, reconcileSchedule, applyPoll } from './lib/state.mjs';
@@ -23,16 +23,12 @@ function writeJson(p, obj) {
   fs.renameSync(tmp, p);
 }
 
-/** The service date trains running "now" mostly belong to: before 4am it is still yesterday's. */
-export function currentServiceDate(nowS) {
-  const p = etParts(nowS * 1000);
-  return p.hour < 4 ? addDays(p.date, -1) : p.date;
-}
-
 function feedCovers(rail, date) {
   const ymd = date.replaceAll('-', '');
   return (!rail.feed_start || rail.feed_start <= ymd) && (!rail.feed_end || ymd <= rail.feed_end);
 }
+
+export { currentServiceDate };
 
 export async function runPoll({ now = nowSec(), feeds = null, log = console.log } = {}) {
   // 1. Timetable: refresh from SEPTA's GitHub at most hourly.

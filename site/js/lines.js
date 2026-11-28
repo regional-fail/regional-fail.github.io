@@ -1,5 +1,5 @@
 // Report cards: two awards, then one card per line with inbound and outbound side by side.
-import { getJson, LIVE_BASE, DATA_BASE, fmtPct, fmtTime, setText, el, DIRS, DIR_ORDER, GRADES, gradeBadge } from './common.js';
+import { getJson, LIVE_BASE, DATA_BASE, fmtPct, fmtTime, setText, el, renderFreshness, DIRS, DIR_ORDER, GRADES, gradeBadge } from './common.js';
 import { emptyAgg, mergeAgg, score, rates, SCORE } from '../lib/summary.mjs';
 
 const PERIOD_DAYS = { today: 1, '7d': 7, '30d': 30 };
@@ -117,6 +117,7 @@ async function refresh() {
   latest = await getJson(`${LIVE_BASE}/latest.json`);
   index = await getJson(`${DATA_BASE}/archive/index.json`).catch(() => ({ days: [] }));
   render();
+  renderFreshness(latest.updated_at);
 }
 refresh().catch(e => { setText('worst-name', 'No data yet'); console.error(e); });
 setInterval(() => refresh().catch(console.error), 60_000);

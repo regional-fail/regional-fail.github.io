@@ -4,8 +4,11 @@
 export const REPO = 'regional-fail/regional-fail.github.io';
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 
-// Local preview serves the logger output at /live. In production this points at the repo's `live` branch.
-export const LIVE_BASE = LOCAL ? '/live' : `https://raw.githubusercontent.com/${REPO}/live/live`;
+// Live data comes from the Cloudflare Worker that polls SEPTA every minute.
+export const WORKER_URL = 'https://regional-fail.regional-fail.workers.dev';
+// Local preview: /live is the local logger; add ?live=dev to read a local `wrangler dev` Worker instead.
+const LIVE_PARAM = new URLSearchParams(location.search).get('live');
+export const LIVE_BASE = LIVE_PARAM === 'dev' ? 'http://127.0.0.1:8787/live' : LOCAL ? '/live' : `${WORKER_URL}/live`;
 
 // The permanent daily archive (main branch).
 export const DATA_BASE = LOCAL ? '/data' : `https://raw.githubusercontent.com/${REPO}/main/data`;
@@ -14,6 +17,28 @@ export async function getJson(url) {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
+}
+
+/** How old the live data is. Over 10 minutes we say so on the page, in plain words. */
+export const STALE_AFTER = 10 * 60;
+export function freshness(updatedAt) {
+  const age = Math.max(0, Math.floor(Date.now() / 1000) - updatedAt);
+  const mins = Math.floor(age / 60);
+  const text = age < 90 ? 'Updated just now' : mins < 60 ? `Updated ${mins} min ago` : `Updated ${Math.floor(mins / 60)} h ${mins % 60} min ago`;
+  return { age, mins, stale: age > STALE_AFTER, text };
+}
+
+/** Show data age next to the traffic banner, and a plain warning when it's stale. */
+export function renderFreshness(updatedAt) {
+  if (!updatedAt) return;
+  const f = freshness(updatedAt);
+  const age = document.getElementById('traffic-age');
+  if (age) { age.textContent = `${f.text} · checked every minute`; age.classList.toggle('stale-text', f.stale); }
+  const warn = document.getElementById('stale');
+  if (warn) {
+    warn.hidden = !f.stale;
+    warn.textContent = f.stale ? `Our data feed is running behind. Everything below is as of ${fmtTime(updatedAt)} ET (${f.text.replace('Updated ', '')}). Gaps in our own checks are never counted against SEPTA.` : '';
+  }
 }
 
 export async function loadLive() {
@@ -112,7 +137,7 @@ export function renderRules(rules) {
     'Trains SEPTA removes from the timetable after we captured it (usually the day before) still count as canceled.',
     'A train that runs through Center City onto a second line is scored on each line separately. If it turns back early, the part it skipped counts as a ghost.',
     `If our own checks had a gap, affected trains are marked "unknown", never counted against SEPTA.`,
-    'Lateness is the last delay SEPTA reported before the train left the feed. Checking every 5 minutes can understate the final delay by a few minutes, which works in SEPTA\'s favor.',
+    'Lateness is the last delay SEPTA reported before the train left the feed. Checking once a minute can understate the final delay by up to a minute, which works in SEPTA\'s favor.',
   ];
   ul.replaceChildren(...items.map(t => el('li', {}, t)));
 }

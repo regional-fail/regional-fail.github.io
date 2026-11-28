@@ -1,7 +1,6 @@
 // Fetch SEPTA's live Regional Rail feeds. Each fetch fails independently and returns { ok, data | error }.
-import GtfsRealtimeBindings from 'gtfs-realtime-bindings';
-
-const { transit_realtime } = GtfsRealtimeBindings;
+// Pure ESM (runs in Node and Cloudflare Workers): no Node imports, our own small GTFS-realtime decoder.
+import { decodeFeed } from './gtfsrt.mjs';
 
 export const SOURCES = {
   trainView: 'https://www3.septa.org/api/TrainView/index.php',
@@ -66,22 +65,13 @@ export async function fetchAlerts() {
   return { ok: true, data: out };
 }
 
-function decode(buf) {
-  return transit_realtime.FeedMessage.toObject(transit_realtime.FeedMessage.decode(buf), { enums: String, longs: Number });
-}
 
 /** GTFS-realtime trip updates: we only care about trips SEPTA marks as something other than SCHEDULED. */
 export async function fetchRtTrips() {
   const r = await get(SOURCES.rtTrips, 'buffer');
   if (!r.ok) return r;
   try {
-    const feed = decode(r.data);
-    const trips = (feed.entity || []).filter(e => e.tripUpdate).map(e => ({
-      trip: e.tripUpdate.trip?.tripId || null,
-      route: e.tripUpdate.trip?.routeId || null,
-      rel: e.tripUpdate.trip?.scheduleRelationship || 'SCHEDULED',
-      skipped: (e.tripUpdate.stopTimeUpdate || []).filter(s => s.scheduleRelationship === 'SKIPPED').length,
-    }));
+    const trips = decodeFeed(r.data).tripUpdates;
     return { ok: true, data: trips };
   } catch (e) {
     return { ok: false, error: `decode: ${e.message}` };
@@ -92,15 +82,13 @@ export async function fetchRtAlerts() {
   const r = await get(SOURCES.rtAlerts, 'buffer');
   if (!r.ok) return r;
   try {
-    const feed = decode(r.data);
-    const tr = x => (x?.translation || []).map(t => t.text).join(' ');
-    const alerts = (feed.entity || []).filter(e => e.alert).map(e => ({
+    const alerts = decodeFeed(r.data).alerts.map(a => ({
       source: 'gtfs-rt',
-      id: e.id,
-      route: (e.alert.informedEntity || []).map(i => i.routeId).filter(Boolean).join(',') || null,
-      trips: (e.alert.informedEntity || []).map(i => i.trip?.tripId).filter(Boolean),
-      effect: e.alert.effect || null,
-      text: stripHtml(`${tr(e.alert.headerText)} — ${tr(e.alert.descriptionText)}`),
+      id: a.id,
+      route: a.routes.join(',') || null,
+      trips: a.trips,
+      effect: a.effect,
+      text: stripHtml(`${a.header} — ${a.description}`),
     }));
     return { ok: true, data: alerts };
   } catch (e) {

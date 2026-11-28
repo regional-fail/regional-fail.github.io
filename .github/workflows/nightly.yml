@@ -1,0 +1,37 @@
+# Once a night: publish timetables for the Cloudflare Worker and archive finished days. The only data commit.
+# Polling itself runs on Cloudflare every minute; this job can be late or skipped without losing anything:
+# the Worker keeps finished days for 14 days and schedules are published 4 days ahead.
+name: Nightly archive
+
+on:
+  schedule:
+    - cron: '30 11 * * *'   # ~6:30am ET (after the service day is final); twice for safety
+    - cron: '30 17 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - name: Schedules, archive, commit
+        env:
+          REPO_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+          WORKER_URL: https://regional-fail.regional-fail.workers.dev
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci/nightly.sh

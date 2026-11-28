@@ -79,7 +79,9 @@ function observe(rec, t, now) {
   Object.assign(rec, { tv_line: t.line, service: t.service, tv_source: t.source, tv_dest: t.dest, cur: t.cur, next: t.next, trainno: t.trainno });
   rec.trail ||= [];
   const lastPt = rec.trail.at(-1);
-  if (!lastPt || km([lastPt[1], lastPt[2]], pos) > 0.05 || lastPt[3] !== t.late) rec.trail.push([now, t.lat, t.lon, t.late]);
+  // Keep the map trail light: a new point when the delay changes, or when it moved and enough time has passed.
+  const moved = lastPt && km([lastPt[1], lastPt[2]], pos) > 0.05;
+  if (!lastPt || lastPt[3] !== t.late || (moved && now - lastPt[0] >= RULES.trailMinSeconds)) rec.trail.push([now, t.lat, t.lon, t.late]);
   if (rec.legs?.length) {
     const i = currentLeg(rec, now, t.late);
     rec.cur_leg = i;
@@ -133,9 +135,8 @@ export function applyPoll(states, current, feeds, now, stops) {
   // Alerts: keep each unique text once; mark trains whose cancellation SEPTA announced.
   const texts = [...(feeds.alerts.ok ? feeds.alerts.data : []), ...(feeds.rtAlerts.ok ? feeds.rtAlerts.data : [])];
   for (const a of texts) {
-    for (const s of states) {
-      if (!s.alerts.some(x => x.text === a.text)) s.alerts.push({ first_seen: now, source: a.source, route: a.route, text: a.text });
-    }
+    // Stored once, on the current service day (alerts are about now, not about other days).
+    if (!current.alerts.some(x => x.text === a.text)) current.alerts.push({ first_seen: now, source: a.source, route: a.route, text: a.text });
     // Alerts are current, so a cancellation applies to the nearest upcoming/ongoing run of that train number
     // (SEPTA often posts the evening before), never to a run that already finished.
     for (const { train, sentence } of canceledTrainsFromText(a.text)) {
