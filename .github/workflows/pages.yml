@@ -1,5 +1,5 @@
 # Build and publish the website to GitHub Pages.
-# Live numbers are NOT baked in: the site reads them from the `live` branch and the archive at view time.
+# Live numbers are NOT baked in: the site reads them from the Cloudflare Worker and the archive at view time.
 # What gets built here: the pages, the shared scoring code, and the line map (from the cached timetable).
 name: Deploy site
 

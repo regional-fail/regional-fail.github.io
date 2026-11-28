@@ -1,6 +1,6 @@
 // Local preview server. Serves the site plus the logger's live output, mirroring production paths.
 //   /        -> site/
-//   /live/*  -> out/live/*   (production: the `live` branch)
+//   /live/*  -> out/live/*   (local logger; production: the Cloudflare Worker)
 //   /data/*  -> data/*       (production: main branch archive)
 //   /lib/*   -> logger/lib/* (shared scoring code)
 // Usage: node scripts/serve.mjs [port]

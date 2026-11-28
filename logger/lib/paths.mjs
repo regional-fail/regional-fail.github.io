@@ -1,4 +1,4 @@
-// Where things live. OUT_DIR (default ./out) holds live state; in GitHub Actions it is the `live` branch checkout.
+// Where things live. OUT_DIR (default ./out) holds the local logger's live state (production polling runs on the Cloudflare Worker).
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
