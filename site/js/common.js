@@ -141,3 +141,21 @@ export function renderRules(rules) {
   ];
   ul.replaceChildren(...items.map(t => el('li', {}, t)));
 }
+
+// ---------- "What is this?" note at the top ----------
+// Shown on first visit; the ✕ hides it (remembered on this device); the "About" link in the header brings it back.
+(function setupIntro() {
+  const intro = document.getElementById('intro');
+  if (!intro) return;
+  const KEY = 'rf-intro-hidden';
+  const hidden = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
+  const remember = v => { try { v ? localStorage.setItem(KEY, '1') : localStorage.removeItem(KEY); } catch { /* private mode */ } };
+  intro.hidden = hidden();
+  document.getElementById('intro-close')?.addEventListener('click', () => { intro.hidden = true; remember(true); });
+  document.getElementById('about-link')?.addEventListener('click', e => {
+    e.preventDefault();
+    intro.hidden = false;
+    remember(false);
+    intro.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+})();
