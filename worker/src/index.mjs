@@ -16,6 +16,10 @@ const SCHEDULE_CHECK_SECONDS = 3600;
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
 const sec = () => Math.floor(Date.now() / 1000);
 
+// Finished days are stored gzip-compressed: a day's map trails can approach SQLite's 2 MB per-value limit uncompressed.
+const gzip = async text => new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+const gunzip = async bytes => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+
 /** One train's change signature: if it differs after a poll, the row is saved. */
 const signature = t => [t.status, t.ghost, t.last_seen, t.listed_last, t.late_now, (t.alert_canceled || []).length,
   t.removed_from_timetable, (t.legs || []).map(l => `${l.status}${l.ghost}${l.polls}`).join(',')].join('|');
@@ -24,16 +28,20 @@ export class Tracker extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.offset = Number(env.NOW_OFFSET || 0);   // local rehearsal only; unset in production
     this.states = new Map();       // date -> day state (in memory while the object is warm)
     this.out = { latest: null, days: new Map() };
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS meta (date TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS trains (date TEXT NOT NULL, kind TEXT NOT NULL, train TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (date, kind, train));
       CREATE TABLE IF NOT EXISTS polls (t INTEGER PRIMARY KEY, ok INTEGER NOT NULL, n INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS archives (date TEXT PRIMARY KEY, record TEXT NOT NULL, traces TEXT NOT NULL, created INTEGER NOT NULL);
+      DROP TABLE IF EXISTS archives;
+      CREATE TABLE IF NOT EXISTS archive_gz (date TEXT PRIMARY KEY, record BLOB NOT NULL, traces BLOB NOT NULL, created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     `);
   }
+
+  now() { return sec() + this.offset; }
 
   // ---------- small storage helpers ----------
   kvGet(k, fallback = null) { const r = this.sql.exec('SELECT v FROM kv WHERE k = ?', k).toArray()[0]; return r ? JSON.parse(r.v) : fallback; }
@@ -90,14 +98,15 @@ export class Tracker extends DurableObject {
     try {
       return await this.poll();
     } catch (e) {
-      this.logError(sec(), 'poll', e.stack || e.message);
-      this.kvSet('last_failure', { t: sec(), error: String(e.message).slice(0, 300) });
+      this.logError(this.now(), 'poll', e.stack || e.message);
+      this.kvSet('last_failure', { t: this.now(), error: String(e.message).slice(0, 300) });
       throw e;
     }
   }
 
   async poll() {
-    const now = sec();
+    const started = Date.now();
+    const now = this.now();
     const current = currentServiceDate(now);
     const checkSchedules = now - this.kvGet('schedule_checked', 0) > SCHEDULE_CHECK_SECONDS;
     const states = [];
@@ -150,18 +159,19 @@ export class Tracker extends DurableObject {
     for (const s of states) {
       if (s.date >= current || now <= lastArrival(s) + FINALIZE_AFTER) continue;
       const { record, traces } = finalizeDay(s, now, net.routes, net.stops);
-      this.sql.exec('INSERT OR REPLACE INTO archives (date, record, traces, created) VALUES (?, ?, ?, ?)', s.date, JSON.stringify(record), JSON.stringify(traces), now);
+      this.sql.exec('INSERT OR REPLACE INTO archive_gz (date, record, traces, created) VALUES (?, ?, ?, ?)', s.date, await gzip(JSON.stringify(record)), await gzip(JSON.stringify(traces)), now);
       this.sql.exec('DELETE FROM trains WHERE date = ?', s.date);
       this.sql.exec('DELETE FROM meta WHERE date = ?', s.date);
       this.states.delete(s.date);
       this.out.days.delete(s.date);
     }
-    this.sql.exec('DELETE FROM archives WHERE created < ?', now - KEEP_ARCHIVES_DAYS * 86400);
+    this.sql.exec('DELETE FROM archive_gz WHERE created < ?', now - KEEP_ARCHIVES_DAYS * 86400);
     this.sql.exec('DELETE FROM polls WHERE t < ?', now - 3 * 86400);
 
     // Prepare the responses the site reads (served from memory until the next poll).
     this.buildOutputs(current, now, feeds, net);
-    this.kvSet('last_poll', { t: now, trains: tv.ok ? tv.data.length : null, ok: Object.fromEntries(Object.entries(feeds).map(([k, v]) => [k, v.ok])), rows_written: written });
+    this.kvSet('last_poll', { t: now, trains: tv.ok ? tv.data.length : null, ok: Object.fromEntries(Object.entries(feeds).map(([k, v]) => [k, v.ok])),
+      feed_ms: Object.fromEntries(Object.entries(feeds).map(([k, v]) => [k, v.ms])), poll_ms: Date.now() - started, rows_written: written });
     return { ok: true, t: now, written };
   }
 
@@ -183,7 +193,7 @@ export class Tracker extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     const json = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
-    const now = sec();
+    const now = this.now();
     if (url.pathname === '/live/latest.json') {
       if (!this.out.latest) this.buildOutputs(currentServiceDate(now), this.kvGet('last_poll', { t: now }).t, null, this.kvGet('net', { routes: {}, stops: {} }));
       return this.out.latest ? json(this.out.latest) : json({ error: 'no data yet' }, 503);
@@ -197,13 +207,19 @@ export class Tracker extends DurableObject {
       return json(pub);
     }
     if (url.pathname === '/archive/index.json') {
-      return json({ days: this.sql.exec('SELECT date, created FROM archives ORDER BY date').toArray() });
+      return json({ days: this.sql.exec('SELECT date, created, length(record) AS record_bytes, length(traces) AS traces_bytes FROM archive_gz ORDER BY date').toArray() });
     }
     m = url.pathname.match(/^\/archive\/(\d{4}-\d{2}-\d{2})\.json$/);
     if (m) {
-      const r = this.sql.exec('SELECT record, traces FROM archives WHERE date = ?', m[1]).toArray()[0];
-      return r ? json(`{"record":${r.record},"traces":${r.traces}}`) : json({ error: 'not archived here' }, 404);
+      const r = this.sql.exec('SELECT record, traces FROM archive_gz WHERE date = ?', m[1]).toArray()[0];
+      return r ? json(`{"record":${await gunzip(r.record)},"traces":${await gunzip(r.traces)}}`) : json({ error: 'not archived here' }, 404);
     }
+    // Local rehearsals only: move the clock inside one running instance. Disabled unless ALLOW_DEBUG=1 (never set in production).
+    if (this.env.ALLOW_DEBUG === '1' && url.pathname === '/__debug/offset') {
+      this.offset = Number(url.searchParams.get('s') || 0);
+      return json({ offset: this.offset, now: this.now() });
+    }
+    if (this.env.ALLOW_DEBUG === '1' && url.pathname === '/__debug/poll') return json(await this.safePoll());
     if (url.pathname === '/health') {
       const last = this.kvGet('last_poll');
       const polls24h = this.sql.exec('SELECT COUNT(*) AS n FROM polls WHERE t > ? AND ok = 1', now - 86400).toArray()[0].n;

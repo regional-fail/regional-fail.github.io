@@ -12,12 +12,14 @@ export const SOURCES = {
 const HEADERS = { 'User-Agent': 'regional-fail-logger (open-source transit reliability tracker)' };
 
 async function get(url, as) {
+  const t0 = Date.now();
   try {
     const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(25000) });
-    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-    return { ok: true, data: as === 'buffer' ? new Uint8Array(await res.arrayBuffer()) : await res.json() };
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, ms: Date.now() - t0 };
+    const data = as === 'buffer' ? new Uint8Array(await res.arrayBuffer()) : await res.json();
+    return { ok: true, data, ms: Date.now() - t0 };
   } catch (e) {
-    return { ok: false, error: String(e.message || e) };
+    return { ok: false, error: String(e.message || e), ms: Date.now() - t0 };
   }
 }
 
@@ -45,7 +47,7 @@ export async function fetchTrainView() {
   const r = await get(SOURCES.trainView);
   if (!r.ok) return r;
   if (!Array.isArray(r.data)) return { ok: false, error: 'TrainView did not return a list' };
-  return { ok: true, data: r.data.map(normalizeTrain) };
+  return { ok: true, data: r.data.map(normalizeTrain), ms: r.ms };
 }
 
 /** Legacy JSON alerts: keep only Regional Rail-relevant text. */
@@ -62,7 +64,7 @@ export async function fetchAlerts() {
       if (text) out.push({ source: 'alerts-json', route: a.route_id || a.route || null, text, updated: a.last_updated || null });
     }
   }
-  return { ok: true, data: out };
+  return { ok: true, data: out, ms: r.ms };
 }
 
 
@@ -72,7 +74,7 @@ export async function fetchRtTrips() {
   if (!r.ok) return r;
   try {
     const trips = decodeFeed(r.data).tripUpdates;
-    return { ok: true, data: trips };
+    return { ok: true, data: trips, ms: r.ms };
   } catch (e) {
     return { ok: false, error: `decode: ${e.message}` };
   }
@@ -90,7 +92,7 @@ export async function fetchRtAlerts() {
       effect: a.effect,
       text: stripHtml(`${a.header} — ${a.description}`),
     }));
-    return { ok: true, data: alerts };
+    return { ok: true, data: alerts, ms: r.ms };
   } catch (e) {
     return { ok: false, error: `decode: ${e.message}` };
   }
