@@ -6,6 +6,9 @@ export const SCORE = {
   delivered: 0.5, onTime: 0.3, lateness: 0.2, latenessCapMin: 15, rushWeight: 2,
   // A line is ranked only with enough observed trips (ran + ghost) in the period.
   minObservedToRank: { today: 20, '7d': 50, '30d': 100 },
+  // A past day only counts toward multi-day report cards if we watched it properly:
+  // at most 20% of its trains 'unknown' (scheduled while our polling had gaps).
+  maxUnknownShareForDay: 0.2,
 };
 
 export function emptyAgg() {

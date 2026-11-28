@@ -6,9 +6,9 @@ const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 
 // Live data comes from the Cloudflare Worker that polls SEPTA every minute.
 export const WORKER_URL = 'https://regional-fail.regional-fail.workers.dev';
-// Local preview: /live is the local logger; add ?live=dev to read a local `wrangler dev` Worker instead.
+// Local preview: /live is the local logger; ?live=dev reads a local `wrangler dev` Worker, ?live=prod the real one.
 const LIVE_PARAM = new URLSearchParams(location.search).get('live');
-export const LIVE_BASE = LIVE_PARAM === 'dev' ? 'http://127.0.0.1:8787/live' : LOCAL ? '/live' : `${WORKER_URL}/live`;
+export const LIVE_BASE = LIVE_PARAM === 'dev' ? 'http://127.0.0.1:8787/live' : (LOCAL && LIVE_PARAM !== 'prod') ? '/live' : `${WORKER_URL}/live`;
 
 // The permanent daily archive (main branch).
 export const DATA_BASE = LOCAL ? '/data' : `https://raw.githubusercontent.com/${REPO}/main/data`;

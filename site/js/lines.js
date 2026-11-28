@@ -10,9 +10,15 @@ let latest, index, period = 'today', sort = 'worst';
 /** Per line (with each direction) totals for the period: today's live numbers plus archived days. */
 function collect() {
   const days = [{ date: latest.current, lines: Object.fromEntries(latest.summary.lines.map(l => [`${l.route}|${l.dir}`, l])) }];
+  const leftOut = [];
   if (PERIOD_DAYS[period] > 1) {
-    const archived = (index?.days || []).filter(d => d.date < latest.current && Object.values(d.lines || {}).some(l => l.all));
-    days.push(...archived.slice(-(PERIOD_DAYS[period] - 1)));
+    // Calendar window: the N-1 days before today.
+    const from = new Date(`${latest.current}T12:00:00Z`); from.setUTCDate(from.getUTCDate() - (PERIOD_DAYS[period] - 1));
+    const fromDate = from.toISOString().slice(0, 10);
+    for (const d of (index?.days || []).filter(d => d.date < latest.current && d.date >= fromDate)) {
+      const covered = d.due > 0 && d.unknown / d.due <= SCORE.maxUnknownShareForDay && Object.values(d.lines || {}).some(l => l.all);
+      (covered ? days : leftOut).push(d);
+    }
   }
   const lines = {};
   for (const d of days) {
@@ -23,7 +29,7 @@ function collect() {
       line.dirs[l.dir] = mergeAgg(line.dirs[l.dir] || emptyAgg(), l.all);
     }
   }
-  return { days: days.map(d => d.date), lines: Object.values(lines) };
+  return { days: days.map(d => d.date), leftOut: leftOut.map(d => d.date), lines: Object.values(lines) };
 }
 
 const observed = agg => agg.ran + agg.ghosts;
@@ -62,7 +68,7 @@ function dirHalf(line, dir) {
   return el('a', { class: `half ${D.key}`, href: `index.html#line=${line.route}&dir=${D.key}`, title: `See ${line.name} ${D.label.toLowerCase()} trains on the map` },
     el('div', { class: 'half-head' }, el('span', { class: 'half-title' }, `${D.icon} ${D.label}`), gradeBadge(s?.grade, 'sm')),
     el('div', { class: 'half-sub' }, D.long),
-    el('div', { class: 'half-big' }, fmtPct(r.on_time_rate), el('small', {}, ' on time')),
+    el('div', { class: 'half-big' }, fmtPct(r.on_time_rate), el('small', {}, ` on time · ${agg.finished} trip${agg.finished === 1 ? '' : 's'}`)),
     el('div', { class: 'half-row' }, el('span', {}, agg.ghosts ? `👻 ${agg.ghosts} ghost${agg.ghosts === 1 ? '' : 's'}` : '👻 0 ghosts'), el('span', {}, r.avg_late == null ? '' : `${r.avg_late.toFixed(1)} min late avg`)));
 }
 
@@ -82,7 +88,7 @@ function card(line, rank) {
 }
 
 function render() {
-  const { days, lines } = collect();
+  const { days, leftOut, lines } = collect();
   for (const l of lines) l.s = score(l.all);
   renderAwards(lines);
   const r = lines.filter(ranked).sort((a, b) => a.s.score - b.s.score);
@@ -93,8 +99,8 @@ function render() {
   const ordered = sort === 'az' ? [...lines].sort((a, b) => a.name.localeCompare(b.name))
     : [...r.sort((a, b) => (sort === 'worst' ? a.s.score - b.s.score : b.s.score - a.s.score)), ...lines.filter(l => !ranked(l)).sort((a, b) => a.name.localeCompare(b.name))];
   document.getElementById('cards').replaceChildren(...ordered.map(l => card(l, rankOf(l))));
-  const n = days.length, since = [...days].sort()[0];
-  setText('period-note', `${n} day${n === 1 ? '' : 's'} of data${PERIOD_DAYS[period] > n ? ` (counting since ${since})` : ''} · updated ${fmtTime(latest.updated_at)} ET`);
+  const n = days.length;
+  setText('period-note', `${n} day${n === 1 ? '' : 's'} counted${leftOut.length ? ` · ${leftOut.length} left out because we missed too many trains those days` : ''} · updated ${fmtTime(latest.updated_at)} ET`);
   setText('min-rank', Object.entries(SCORE.minObservedToRank).map(([k, v]) => `${v} for ${PERIOD_SHORT[k]}`).join(', '));
   const target = new URLSearchParams(location.hash.slice(1)).get('line');
   const hit = target && document.getElementById(`line-${target}`);

@@ -191,3 +191,4 @@ button { font: inherit; }
 .traffic-age.stale-text { color: var(--warning); }
 .stale { margin: 12px 20px 0; padding: 10px 14px; border-radius: 10px; background: rgba(250, 178, 25, 0.12); border: 1px solid var(--warning); color: var(--ink); font-size: 14px; }
 .stale::before { content: "⚠️ "; }
+

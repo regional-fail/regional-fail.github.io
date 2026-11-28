@@ -29,9 +29,11 @@ const map = new maplibregl.Map({
   style: 'https://tiles.openfreemap.org/styles/dark',
   center: [-75.2, 40.03],
   zoom: 9.4,
-  attributionControl: { compact: true },
+  attributionControl: false,
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+// Map credits sit top-right, clear of the time bar at the bottom.
+map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-right');
 
 // ---------- selection ----------
 
@@ -273,7 +275,7 @@ function statBlock(dir) {
       gradeBadge(s?.grade)),
     el('div', { class: 'dir-stats' },
       el('div', {}, el('b', {}, agg.ghosts ? `${agg.ghosts} 👻` : '0'), el('span', {}, 'ghosts')),
-      el('div', {}, el('b', {}, fmtPct(r.on_time_rate)), el('span', {}, 'on time')),
+      el('div', {}, el('b', {}, fmtPct(r.on_time_rate)), el('span', {}, `on time · ${agg.finished} trip${agg.finished === 1 ? '' : 's'}`)),
       el('div', {}, el('b', {}, r.avg_late == null ? '–' : `${r.avg_late.toFixed(1)}m`), el('span', {}, 'avg late'))),
     el('p', { class: 'dir-sub' }, `${agg.ran} of ${agg.ran + agg.ghosts} observed trips ran${agg.unknown ? ` · ${agg.unknown} we weren’t watching` : ''}`));
   block.querySelector('.dir-title').addEventListener('click', () => select({ dir: sel.dir === dir ? null : dir }));
