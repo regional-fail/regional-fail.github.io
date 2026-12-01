@@ -20,6 +20,38 @@ Redeploy the Worker after changing `logger/lib` or `worker/`:
 npx wrangler deploy --cwd worker
 ```
 
+## Durable Object read budget
+
+The free plan allows 5,000,000 SQLite rows read per UTC day. Poll history is
+saved in each day's existing metadata row so a cold start does not reread
+thousands of individual polling rows. Old metadata migrates automatically on
+its next successful poll. The `polls` table remains available for health counts;
+successful timestamps are cached in memory and expired as the 24-hour window
+moves. Archive retention uses an index on `created`.
+
+Run `npm test` for the local Workerd SQLite benchmark and regression checks.
+The fixture has 600 trains and 4,320 polling records. Measured rows read:
+
+| Operation | Before | After |
+|---|---:|---:|
+| Reload one day after a cold start | 4,921 | 601 |
+| Repeat health request in a warm object | about 1,440 plus metadata | 1 with empty error history |
+| Cleanup with 14 retained, unexpired archives | 14 | 1 |
+
+These are fixture measurements, not account-wide production totals. At 1,440
+cold starts per day, that fixture's reload falls from 7,086,240 to 865,440 reads;
+other open days, requests, queries, writes, and initial migration also count.
+
+After deploying, `/health` exposes `last_poll.sql_usage` (reads, writes, and
+queries for the last poll, excluding its final telemetry write) and `sql_usage`
+(totals since this object instance started, including health requests). The
+latter resets on a cold start and is not an account-wide daily counter.
+Check Cloudflare's Durable Objects analytics over a full UTC day to confirm the
+account stays below the free limit. Keep minute polling enabled.
+
+Deployment requires an authenticated Cloudflare session: run `npx wrangler login`
+if necessary, then the deploy command above. No plan upgrade is needed to deploy.
+
 ## One-time setup
 
 0. **Accept SEPTA's GTFS license yourself.** Read the "SEPTA License Agreement" on https://www3.septa.org/developer and accept it there if you agree. The footer states the timetable is used under that agreement, and the logger downloads the same data from SEPTA's GitHub releases. Summary of the terms is in `research/FINDINGS.md`, section 5.

@@ -28,17 +28,32 @@ export class Tracker extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.sqlUsage = { rows_read: 0, rows_written: 0, queries: 0 };
+    const rawSql = this.sql;
+    this.sql = { exec: (...args) => {
+      const cursor = rawSql.exec(...args);
+      const rows = cursor.toArray();
+      this.sqlUsage.rows_read += cursor.rowsRead;
+      this.sqlUsage.rows_written += cursor.rowsWritten;
+      this.sqlUsage.queries++;
+      return { toArray: () => rows, [Symbol.iterator]: () => rows[Symbol.iterator]() };
+    } };
+    this.startedAt = sec();
+    this.healthPolls = null;
     this.offset = Number(env.NOW_OFFSET || 0);   // local rehearsal only; unset in production
     this.states = new Map();       // date -> day state (in memory while the object is warm)
     this.out = { latest: null, days: new Map() };
-    this.sql.exec(`
+    const schema = `
       CREATE TABLE IF NOT EXISTS meta (date TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS trains (date TEXT NOT NULL, kind TEXT NOT NULL, train TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (date, kind, train));
       CREATE TABLE IF NOT EXISTS polls (t INTEGER PRIMARY KEY, ok INTEGER NOT NULL, n INTEGER NOT NULL);
       DROP TABLE IF EXISTS archives;
       CREATE TABLE IF NOT EXISTS archive_gz (date TEXT PRIMARY KEY, record BLOB NOT NULL, traces BLOB NOT NULL, created INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS archive_gz_created ON archive_gz (created);
       CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-    `);
+    `;
+    // A multi-statement cursor only reports the final statement's counters.
+    for (const statement of schema.split(';')) if (statement.trim()) this.sql.exec(statement);
   }
 
   now() { return sec() + this.offset; }
@@ -49,7 +64,9 @@ export class Tracker extends DurableObject {
 
   metaOf(state) {
     // Never include our own bookkeeping (_metaSaved holds the previous copy; nesting it made rows grow without bound).
-    const { trains, extras, polls, _metaSaved, ...meta } = state;
+    // Keep poll history in the existing metadata row: cold starts must not reread
+    // thousands of individual poll rows for each open day every minute.
+    const { trains, extras, _metaSaved, ...meta } = state;
     return JSON.stringify(meta);
   }
   saveTrain(date, kind, rec) {
@@ -74,7 +91,8 @@ export class Tracker extends DurableObject {
     for (const r of this.sql.exec('SELECT kind, train, data FROM trains WHERE date = ?', date)) (r.kind === 'x' ? state.extras : state.trains)[r.train] = JSON.parse(r.data);
     // Our polls during this day's window (shared table: one row per poll).
     const from = state.created_at, to = lastArrival(state) + FINALIZE_AFTER;
-    state.polls = this.sql.exec('SELECT t, ok, n FROM polls WHERE t >= ? AND t <= ? ORDER BY t', from, to).toArray().map(p => [p.t, p.ok, p.n]);
+    // Existing deployments migrate lazily on the first successful save.
+    if (!Array.isArray(state.polls)) state.polls = this.sql.exec('SELECT t, ok, n FROM polls WHERE t >= ? AND t <= ? ORDER BY t', from, to).toArray().map(p => [p.t, p.ok, p.n]);
     this.states.set(date, state);
     return state;
   }
@@ -106,6 +124,7 @@ export class Tracker extends DurableObject {
 
   async poll() {
     const started = Date.now();
+    const usageBefore = { ...this.sqlUsage };
     const now = this.now();
     const current = currentServiceDate(now);
     const checkSchedules = now - this.kvGet('schedule_checked', 0) > SCHEDULE_CHECK_SECONDS;
@@ -146,6 +165,10 @@ export class Tracker extends DurableObject {
     // Persist only what changed.
     const tv = feeds.trainView;
     this.sql.exec('INSERT OR REPLACE INTO polls (t, ok, n) VALUES (?, ?, ?)', now, tv.ok ? 1 : 0, tv.ok ? tv.data.length : 0);
+    if (this.healthPolls) {
+      this.healthPolls = this.healthPolls.filter(t => t > now - 86400 && t !== now);
+      if (tv.ok) this.healthPolls.push(now);
+    }
     let written = 0;
     for (const s of states) {
       const prev = before.get(s.date);
@@ -171,7 +194,8 @@ export class Tracker extends DurableObject {
     // Prepare the responses the site reads (served from memory until the next poll).
     this.buildOutputs(current, now, feeds, net);
     this.kvSet('last_poll', { t: now, trains: tv.ok ? tv.data.length : null, ok: Object.fromEntries(Object.entries(feeds).map(([k, v]) => [k, v.ok])),
-      feed_ms: Object.fromEntries(Object.entries(feeds).map(([k, v]) => [k, v.ms])), poll_ms: Date.now() - started, rows_written: written });
+      feed_ms: Object.fromEntries(Object.entries(feeds).map(([k, v]) => [k, v.ms])), poll_ms: Date.now() - started, rows_written: written,
+      sql_usage: Object.fromEntries(Object.entries(this.sqlUsage).map(([k, v]) => [k, v - usageBefore[k]])) });
     return { ok: true, t: now, written };
   }
 
@@ -222,10 +246,13 @@ export class Tracker extends DurableObject {
     if (this.env.ALLOW_DEBUG === '1' && url.pathname === '/__debug/poll') return json(await this.safePoll());
     if (url.pathname === '/health') {
       const last = this.kvGet('last_poll');
-      const polls24h = this.sql.exec('SELECT COUNT(*) AS n FROM polls WHERE t > ? AND ok = 1', now - 86400).toArray()[0].n;
+      if (!this.healthPolls) this.healthPolls = this.sql.exec('SELECT t FROM polls WHERE t > ? AND ok = 1', now - 86400).toArray().map(p => p.t);
+      this.healthPolls = this.healthPolls.filter(t => t > now - 86400);
+      const polls24h = this.healthPolls.length;
       const healthy = !!last && now - last.t < 180;
       return json({ healthy, now, last_poll: last, minutes_since_last_poll: last ? Math.floor((now - last.t) / 60) : null, last_failure: this.kvGet('last_failure'),
-        polls_last_24h: polls24h, expected_last_24h: 1440, open_days: [...this.states.keys()], recent_errors: this.kvGet('errors', []).slice(-10) }, healthy ? 200 : 503);
+        polls_last_24h: polls24h, expected_last_24h: 1440, open_days: [...this.states.keys()], recent_errors: this.kvGet('errors', []).slice(-10),
+        sql_usage: { since: this.startedAt, ...this.sqlUsage } }, healthy ? 200 : 503);
     }
     return json({ error: 'not found' }, 404);
   }
