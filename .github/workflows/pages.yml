@@ -10,6 +10,10 @@ on:
   # The logger's own commits (e.g. a new SEPTA timetable) don't trigger workflows, so also rebuild daily.
   schedule:
     - cron: '15 9 * * *'
+  # My Train and Lines are built from the archive, so rebuild once the nightly job has added a day.
+  workflow_run:
+    workflows: [Nightly archive]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -33,11 +37,12 @@ jobs:
         run: |
           node site/build_network.mjs
           node site/build_commute.mjs
+          node site/build_lines.mjs
           mkdir -p _site
           cp -r site/. _site/
-          rm -f _site/build_network.mjs _site/build_images.mjs _site/build_commute.mjs
+          rm -f _site/build_network.mjs _site/build_images.mjs _site/build_commute.mjs _site/build_lines.mjs
           mkdir -p _site/lib
-          cp logger/lib/summary.mjs logger/lib/classify.mjs logger/lib/rules.mjs logger/lib/geo.mjs logger/lib/commute.mjs _site/lib/
+          cp logger/lib/summary.mjs logger/lib/classify.mjs logger/lib/rules.mjs logger/lib/geo.mjs logger/lib/commute.mjs logger/lib/tally.mjs _site/lib/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

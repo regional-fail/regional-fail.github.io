@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How this works · Regional Fail</title>
+  <meta name="description" content="Where Regional Fail’s numbers come from and how they are counted.">
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d0d0d">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Regional Fail">
+  <meta property="og:title" content="Regional Fail · How this works">
+  <meta property="og:description" content="Where Regional Fail’s numbers come from and how they are counted.">
+  <meta property="og:url" content="https://regional-fail.github.io/how.html">
+  <meta property="og:image" content="https://regional-fail.github.io/img/og-banner.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A ghost train numbered 404 next to the words Regional Fail: Traffic? LOL. Delays? LMAO.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Regional Fail</h1>
+      <p class="tagline">Traffic? LOL. Delays? LMAO.</p>
+    </div>
+    <nav class="nav"><a href="index.html">🗺️ Live map</a><a href="commute.html">⏱️ My Train</a><a href="lines.html">🚆 Lines</a></nav>
+  </header>
+
+  <main class="how">
+    <h2>How this works</h2>
+    <p>We check every SEPTA Regional Rail train once a minute, using SEPTA’s own live data, and compare it with SEPTA’s own timetable. Every line is counted the same way.</p>
+
+    <h3>On time, late, very late</h3>
+    <p>On time is up to 5 minutes late, which is SEPTA’s own standard. Late is 6 to 15 minutes. Very late is more than 15. For a line, we use the delay at the end of the trip. On My Train, we use your station.</p>
+
+    <h3>Canceled or cut short</h3>
+    <p>SEPTA canceled the train, it never appeared, or it didn’t run its whole route. A train that crosses Center City onto another line counts once for each line.</p>
+
+    <h3>When we can’t tell</h3>
+    <p>If our checks had a gap, or SEPTA had no GPS for a train and didn’t cancel it, we leave that trip out. A day counts only if we could judge at least 80% of its trains.</p>
+
+    <h3>Too close to call</h3>
+    <p>If the gap between two lines is small enough to be luck, we say so instead of naming one. It’s the standard 95% test, the same for every line.</p>
+
+    <h3>My Train</h3>
+    <p>Station times come from each train’s GPS. They match SEPTA’s own reported delays within 3 minutes about 95% of the time. Many trains drop off the feed about a mile before their last stop, so that arrival is an estimate. If your train was canceled, we count the time until the next direct train that got you there. Early arrivals are subtracted from the time lost.</p>
+
+    <h3>Corrections</h3>
+    <p id="corrections">December 24, 2026: we had been treating SEPTA’s “no GPS” placeholder as a real location and delay. That wrongly marked many trains as cut short or late, and counted some canceled trains as having run. We fixed the rule and recounted every day.</p>
+
+    <h3>Data and credits</h3>
+    <p>Schedule data: SEPTA GTFS, used under SEPTA’s Trip Planning Data License Agreement. Real-time data: SEPTA’s public feeds. All numbers are our own calculations, provided as is. Regional Fail is not affiliated with or endorsed by SEPTA. <a href="https://github.com/regional-fail/regional-fail.github.io">Code and data</a> are public.</p>
+  </main>
+</body>
+</html>

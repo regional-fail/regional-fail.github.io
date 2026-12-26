@@ -1,16 +1,13 @@
-// Live whole-day map: every train today, where it is (or was), how late, and the ghosts that never came.
+// Live whole-day map: every train today, where it is (or was), how late, and which were canceled.
 // Pick a line (chips) and a direction (toggle) to focus; the URL hash keeps the choice (#line=PAO&dir=in).
 import {
-  loadLive, getJson, fmtTime, fmtPct, band, GHOST_COLOR, statusText, lineNames, stopName,
-  setText, el, renderRules, renderFreshness, DIRS, DIR_ORDER, dirFromKey, GRADES, gradeBadge,
+  loadLive, getJson, fmtTime, band, GHOST_COLOR, statusText, lineNames, stopName,
+  setText, el, renderFreshness, DIRS, DIR_ORDER, dirFromKey,
 } from './common.js';
-import { emptyAgg, mergeAgg, rates, score as rawScore, SCORE } from '../lib/summary.mjs';
+import { tallyDay, minutesByTrain, empty, add, share, trips, ran } from '../lib/tally.mjs';
+import { tenTrains, key, spanText } from './show.js';
 import { inCorridor, isPlaceholder } from '../lib/geo.mjs';
 import { measure, cleanTrail, along, tracksFor } from './trails.js';
-
-// Grades only appear once there are enough observed trips today (half the bar for one direction).
-const MIN_LINE = SCORE.minObservedToRank.today, MIN_DIR = Math.ceil(MIN_LINE / 2);
-const score = (agg, min = MIN_LINE) => (agg.ran + agg.ghosts >= min ? rawScore(agg) : null);
 
 const REFRESH_MS = 60_000;
 const LEVEL_COLOR = { Light: 'var(--good)', Moderate: 'var(--warning)', Heavy: 'var(--serious)', Gridlock: 'var(--critical)' };
@@ -67,7 +64,7 @@ function applySelection(fly) {
   if (map.getLayer('network-focus')) map.setFilter('network-focus', sel.line ? ['==', ['get', 'id'], sel.line] : ['==', ['get', 'id'], '__none__']);
   if (map.getLayer('network')) map.setPaintProperty('network', 'line-opacity', sel.line ? 0.35 : 1);
   if (fly) fitTo(sel.line);
-  if (latest) { renderTiles(); renderSide(); render(currentT()); }
+  if (latest) { renderLead(); renderSide(); render(currentT()); }
 }
 
 function fitTo(lineId) {
@@ -170,7 +167,7 @@ function renderGhosts(ghosts) {
     entry.list = list;
     entry.inner.querySelector('.count')?.remove();
     if (list.length > 1) entry.inner.append(el('span', { class: 'count' }, list.length));
-    entry.node.setAttribute('aria-label', `${list.length} ghost train${list.length > 1 ? 's' : ''} at ${stopName(network, stop)}`);
+    entry.node.setAttribute('aria-label', `${list.length} canceled at ${stopName(network, stop)}`);
   }
 }
 
@@ -188,7 +185,7 @@ function hideTooltip() { tip.hidden = true; }
 function trainTooltip(rec, T) {
   const pos = positionAt(rec, T);
   const late = pos ? pos.late : finalLate(rec);
-  const b = rec.status === 'ghost' ? { color: GHOST_COLOR, label: 'Ghost' } : band(late);
+  const b = rec.status === 'ghost' ? { color: GHOST_COLOR, label: 'Canceled' } : band(late);
   const first = rec.legs?.[0], last = rec.legs?.at(-1);
   const rows = [
     el('div', { class: 'tt-head' }, el('span', { class: 'tt-key', style: `--c:${b.color}` }), `Train #${rec.trainno || rec.train}`),
@@ -210,7 +207,7 @@ function ghostWhat(g) {
 }
 
 function showGhostTooltip(e, stop, list) {
-  const rows = [el('div', { class: 'tt-head' }, `👻 ${list.length} ghost${list.length > 1 ? 's' : ''} at ${stopName(network, stop)}`)];
+  const rows = [el('div', { class: 'tt-head' }, `${list.length} canceled at ${stopName(network, stop)}`)];
   for (const g of list) {
     rows.push(el('div', { class: 'tt-row' }, el('span', { class: 'tt-big' }, `#${g.rec.train}`), ` ${fmtTime(g.dep)} · ${lineNames(g.leg ? { legs: [g.leg] } : g.rec, network)} · ${ghostWhat(g)}`));
   }
@@ -234,93 +231,79 @@ function hookLayerTooltip(layer) {
 
 // ---------- numbers for the selection ----------
 
-/** Today's totals per line+direction from the logger's summary. */
-const summaryLines = () => latest.summary.lines;
-function aggFor({ line = sel.line, dir = sel.dir } = {}) {
-  let all = emptyAgg();
-  for (const l of summaryLines()) if ((!line || l.route === line) && (!dir || l.dir === dir)) all = mergeAgg(all, l.all);
-  return all;
+/** Today's trips per line and direction, counted the same way as everywhere else on the site. */
+let today = {};
+function countFor({ line = sel.line, dir = sel.dir } = {}) {
+  const t = empty();
+  for (const [k, v] of Object.entries(today)) { const [l, d] = k.split('|'); if ((!line || l === line) && (!dir || d === dir)) add(t, v); }
+  return t;
 }
+const pct = t => (trips(t) ? `${Math.round(100 * share(t))}%` : '–');
+const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+const ghostTag = kind => (kind === 'skipped' ? 'cut short' : kind === 'inferred' ? 'never showed up' : 'canceled');
 
-function renderTiles() {
-  const agg = aggFor(), r = rates(agg);
-  const running = trains.filter(t => t.status === 'running' && trainMatches(t)).length;
-  setText('t-running', running);
-  setText('t-ghosts', agg.ghosts);
-  setText('t-ontime', fmtPct(r.on_time_rate));
-  setText('t-avglate', r.avg_late == null ? '–' : r.avg_late.toFixed(1));
-  const n = agg.finished;
-  setText('t-ontime-label', `on time today · ${n} trip${n === 1 ? '' : 's'} finished`);
-  setText('t-avglate-label', `avg minutes late at the last stop`);
+function renderLead() {
+  // One line or direction: each train is on it once. Everything together: count each train once.
+  const t = countFor(), { min, n } = sel.line || sel.dir ? { min: t.min, n: ran(t) } : minutesByTrain(Object.values(day.trains));
+  const who = sel.line ? `${lineName(sel.line)} trains` : 'trains';
+  setText('lead-top', `Added together, today’s ${sel.dir ? `${sel.dir.toLowerCase()} ` : ''}${who} ran late by`);
+  setText('lead-big', n ? spanText(min) : '–');
+  setText('lead-sub', n ? `across ${plural(n, 'finished train')}. That’s ${(min / n).toFixed(1)} minutes a train.` : 'No finished trains yet today.');
+  document.getElementById('lead-ten').replaceChildren(tenTrains(t));
+  const k = document.getElementById('lead-key');
+  if (!k.firstChild) k.append(key());
 }
 
 function renderChips() {
   const box = document.getElementById('line-chips');
-  const chip = (id, label, grade) => {
-    const b = el('button', { type: 'button', class: 'chip', 'data-line': id || '', 'aria-pressed': String((id || null) === sel.line) },
-      el('span', { class: 'chip-name' }, label));
-    if (id) b.append(gradeBadge(grade, 'sm'));
+  const chip = (id, label) => {
+    const b = el('button', { type: 'button', class: 'chip', 'data-line': id || '', 'aria-pressed': String((id || null) === sel.line) }, el('span', { class: 'chip-name' }, label));
+    if (id) b.append(el('span', { class: 'pct', title: 'On time today' }, pct(countFor({ line: id, dir: null }))));
     b.addEventListener('click', () => select({ line: id || null }));
     return b;
   };
-  const byLine = {};
-  for (const l of summaryLines()) byLine[l.route] = mergeAgg(byLine[l.route] || emptyAgg(), l.all);
-  const chips = [chip(null, '✨ All lines')];
-  for (const l of [...network.lines].sort((a, b) => a.name.localeCompare(b.name))) chips.push(chip(l.id, l.name, score(byLine[l.id] || emptyAgg())?.grade));
-  box.replaceChildren(...chips);
+  box.replaceChildren(chip(null, 'All lines'), ...[...network.lines].sort((a, b) => a.name.localeCompare(b.name)).map(l => chip(l.id, l.name)));
   box.querySelector('.chip[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
+const latestRunning = (match, n) => trains.filter(t => t.status === 'running' && t.late_now != null && match(t)).sort((a, b) => b.late_now - a.late_now).slice(0, n);
+const runningRow = t => el('li', {}, el('span', { class: 'mini-dot', style: `--c:${band(t.late_now).color}` }), el('strong', {}, `${Math.max(0, t.late_now)} min`), ` #${t.train} · ${lineNames(t, network)}`);
+
 function statBlock(dir) {
-  const agg = aggFor({ dir }), r = rates(agg), s = score(agg, MIN_DIR);
-  const D = DIRS[dir];
-  const onThisSide = l => l.dir === dir && (!sel.line || l.route === sel.line);
-  const ghosts = ghostsAt(Infinity).filter(g => (g.leg ? onThisSide(g.leg) : g.rec.legs.some(onThisSide)));
-  const runningLate = trains.filter(t => t.status === 'running' && t.legs?.some(l => l.dir === dir && (!sel.line || l.route === sel.line)))
-    .sort((a, b) => (b.late_now ?? 0) - (a.late_now ?? 0)).slice(0, 3);
+  const t = countFor({ dir }), D = DIRS[dir];
+  const here = l => l.dir === dir && (!sel.line || l.route === sel.line);
+  const missing = ghostsAt(Infinity).filter(g => (g.leg ? here(g.leg) : g.rec.legs.some(here)));
+  const running = latestRunning(r => r.legs?.some(here), 3);
   const block = el('section', { class: `dir-block ${D.key}` },
     el('header', { class: 'dir-head' },
-      el('button', { type: 'button', class: 'dir-title', title: `Show only ${D.label.toLowerCase()} trains` }, el('span', { class: 'dir-icon' }, D.icon), el('span', {}, el('strong', {}, D.label), el('small', {}, D.long))),
-      gradeBadge(s?.grade)),
+      el('button', { type: 'button', class: 'dir-title', title: `Show only ${D.label.toLowerCase()} trains` }, el('span', { class: 'dir-icon' }, D.icon), el('span', {}, el('strong', {}, D.label), el('small', {}, D.long)))),
     el('div', { class: 'dir-stats' },
-      el('div', {}, el('b', {}, agg.ghosts ? `${agg.ghosts} 👻` : '0'), el('span', {}, 'ghosts')),
-      el('div', {}, el('b', {}, fmtPct(r.on_time_rate)), el('span', {}, `on time · ${agg.finished} trip${agg.finished === 1 ? '' : 's'}`)),
-      el('div', {}, el('b', {}, r.avg_late == null ? '–' : `${r.avg_late.toFixed(1)}m`), el('span', {}, 'avg late'))),
-    el('p', { class: 'dir-sub' }, `${agg.ran} of ${agg.ran + agg.ghosts} observed trips ran${agg.unknown ? ` · ${agg.unknown} we couldn’t judge` : ''}`));
+      el('div', {}, el('b', {}, spanText(t.min)), el('span', {}, 'late in total')),
+      el('div', {}, el('b', {}, pct(t)), el('span', {}, 'on time')),
+      el('div', {}, el('b', {}, trips(t)), el('span', {}, 'trips so far'))));
   block.querySelector('.dir-title').addEventListener('click', () => select({ dir: sel.dir === dir ? null : dir }));
-  if (ghosts.length) block.append(el('ul', { class: 'mini-list' }, ...ghosts.slice(0, 6).map(g => el('li', {}, '👻 ', el('strong', {}, `#${g.rec.train}`), ` ${fmtTime(g.dep)}`, el('span', { class: 'badge' }, g.kind === 'skipped' ? 'cut short' : g.kind)))));
-  if (runningLate.length) block.append(el('ul', { class: 'mini-list' }, ...runningLate.map(t => el('li', {}, el('span', { class: 'mini-dot', style: `--c:${band(t.late_now).color}` }), el('strong', {}, `#${t.train}`), ` running ${Math.max(0, t.late_now ?? 0)} min late`))));
+  if (running.length) block.append(el('ul', { class: 'mini-list' }, ...running.map(runningRow)));
+  if (missing.length) block.append(el('ul', { class: 'mini-list' }, ...missing.slice(0, 6).map(g => el('li', {}, el('strong', {}, `#${g.rec.train}`), ` ${fmtTime(g.dep)}`, el('span', { class: 'badge' }, ghostTag(g.kind))))));
   return block;
 }
 
 function renderSide() {
   const side = document.getElementById('side');
   if (sel.line) {
-    const s = score(aggFor({ dir: null }));
-    const head = el('div', { class: 'side-head' },
-      el('div', {}, el('h2', {}, lineName(sel.line)), el('p', { class: 'side-quip' }, s ? GRADES[s.grade].quip : 'Too early to grade today. We’re watching.')),
-      gradeBadge(s?.grade, 'lg'));
-    const dirs = DIR_ORDER.filter(d => !sel.dir || d === sel.dir);
-    side.replaceChildren(head, ...dirs.map(statBlock),
-      el('p', { class: 'side-note' }, 'Grades are today so far. ', el('a', { href: `lines.html#line=${sel.line}` }, 'See the report card →')));
+    side.replaceChildren(el('div', { class: 'side-head' }, el('h2', {}, lineName(sel.line))), ...DIR_ORDER.filter(d => !sel.dir || d === sel.dir).map(statBlock),
+      el('p', { class: 'side-note' }, el('a', { href: `lines.html#line=${sel.line}` }, 'See the past month')));
     return;
   }
-  // All lines: today's ghosts and the latest trains.
-  const ghosts = ghostsAt(Infinity);
-  const running = trains.filter(t => t.status === 'running' && trainMatches(t)).sort((a, b) => (b.late_now ?? 0) - (a.late_now ?? 0)).slice(0, 5);
+  const running = latestRunning(trainMatches, 6), missing = ghostsAt(Infinity);
   side.replaceChildren(
-    el('h2', {}, sel.dir ? `${DIRS[sel.dir].icon} ${DIRS[sel.dir].label} ghost trains today` : 'Ghost trains today 👻'),
-    el('p', { class: 'side-note' }, 'Scheduled, never showed up. Pick a line above to see its inbound and outbound side by side.'),
-    el('ul', { class: 'mini-list' }, ...(ghosts.length ? ghosts.map(g => {
-      const li = el('li', { class: 'clickable', tabindex: '0' }, '👻 ', el('strong', {}, `#${g.rec.train}`), ` ${fmtTime(g.dep)} · ${lineNames(g.leg ? { legs: [g.leg] } : g.rec, network)}`, el('span', { class: 'badge' }, g.kind === 'skipped' ? 'cut short' : g.kind));
-      const route = (g.leg || g.rec.legs[0]).route;
-      li.addEventListener('click', () => select({ line: route }));
+    el('h2', {}, 'Latest trains right now'),
+    el('ul', { class: 'mini-list' }, ...(running.length ? running.map(runningRow) : [el('li', { class: 'empty' }, 'No trains running.')])),
+    el('h2', {}, `Canceled or cut short today: ${missing.length}`),
+    el('ul', { class: 'mini-list' }, ...missing.map(g => {
+      const li = el('li', { class: 'clickable', tabindex: '0' }, el('strong', {}, `#${g.rec.train}`), ` ${fmtTime(g.dep)} · ${lineNames(g.leg ? { legs: [g.leg] } : g.rec, network)}`, el('span', { class: 'badge' }, ghostTag(g.kind)));
+      li.addEventListener('click', () => select({ line: (g.leg || g.rec.legs[0]).route }));
       return li;
-    }) : [el('li', { class: 'empty' }, 'None so far today. Give it time.')])),
-    el('h2', {}, 'Latest right now'),
-    el('ul', { class: 'mini-list' }, ...(running.length ? running.map(t => el('li', {}, el('span', { class: 'mini-dot', style: `--c:${band(t.late_now).color}` }), el('strong', {}, `${Math.max(0, t.late_now ?? 0)} min`), ` #${t.train} · ${lineNames(t, network)}`)) : [el('li', { class: 'empty' }, 'No trains running.')])),
-    el('p', { class: 'asof' }, `Data as of ${fmtTime(latest.updated_at)} ET · checked every minute`),
-  );
+    })));
 }
 
 function renderBanner() {
@@ -379,14 +362,14 @@ async function refresh() {
     rec.path = cleanTrail(rec.trail.filter(p => !isPlaceholder([p[1], p[2]]) && inCorridor([p[1], p[2]], rec.legs, network.stops)), rec.tracks);
     pathCache.set(`${latest.current}|${rec.train}`, { n: rec.trail.length, path: rec.path, tracks: rec.tracks });
   }
+  today = tallyDay(Object.values(day.trains));
   slider.min = String(day.polls?.[0]?.[0] ?? latest.updated_at);
   slider.max = String(latest.updated_at);
   if (liveMode) slider.value = slider.max;
   renderBanner();
   renderChips();
-  renderTiles();
+  renderLead();
   renderSide();
-  renderRules(latest.rules);
   render(currentT());
 }
 

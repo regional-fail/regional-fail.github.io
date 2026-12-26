@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Report cards · Regional Fail</title>
-  <meta name="description" content="Which SEPTA Regional Rail line is the most reliably unreliable, and which one actually does its job.">
+  <title>Lines · Regional Fail</title>
+  <meta name="description" content="How often every SEPTA Regional Rail line runs on time, counted the same way for all of them.">
   <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <meta name="theme-color" content="#0d0d0d">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Regional Fail">
-  <meta property="og:title" content="Regional Fail · Line report cards">
-  <meta property="og:description" content="Which SEPTA Regional Rail line is the most reliably unreliable, and which one actually does its job.">
+  <meta property="og:title" content="Regional Fail · Lines">
+  <meta property="og:description" content="How often every SEPTA Regional Rail line runs on time, counted the same way for all of them.">
   <meta property="og:url" content="https://regional-fail.github.io/lines.html">
   <meta property="og:image" content="https://regional-fail.github.io/img/og-banner.png">
   <meta property="og:image:width" content="1200">
@@ -27,60 +27,26 @@
       <h1>Regional Fail</h1>
       <p class="tagline">Traffic? LOL. Delays? LMAO.</p>
     </div>
-    <nav class="nav"><a href="index.html">🗺️ Live map</a><a href="commute.html">⏱️ My Train</a><a href="lines.html" aria-current="page">📋 Report cards</a><a href="#about">How we grade</a><a href="#intro" id="about-link">About</a></nav>
+    <nav class="nav"><a href="index.html">🗺️ Live map</a><a href="commute.html">⏱️ My Train</a><a href="lines.html" aria-current="page">🚆 Lines</a></nav>
   </header>
 
-  <section class="intro" id="intro" aria-label="About Regional Fail">
-    <button type="button" class="intro-close" id="intro-close" aria-label="Hide this note">✕</button>
-    <p><strong>What is this?</strong> Regional Fail checks every SEPTA Regional Rail train once a minute, using SEPTA&rsquo;s own live data, and keeps score: which trains run late, which never show up (👻 ghost trains), and which lines are the worst.</p>
-    <p><strong>Why?</strong> SEPTA put up billboards taunting drivers with &ldquo;Traffic? lol.&rdquo; Fair enough, the Schuylkill is a mess. But anyone who rides Regional Rail knows the trains have traffic of their own: delays, cancellations, and trains that simply never arrive. This site was built by a regular rider to keep score. Every number comes from SEPTA&rsquo;s own feeds and timetable, and the rules are spelled out at the bottom of the page.</p>
-    <p class="intro-fine">Independent and non-commercial. Not affiliated with SEPTA.</p>
-  </section>
-
-  <div class="filters">
-    <div class="segs" role="group" aria-label="Time period">
-      <button type="button" class="seg" data-period="today" aria-pressed="true">Today</button>
-      <button type="button" class="seg" data-period="7d" aria-pressed="false">7 days</button>
-      <button type="button" class="seg" data-period="30d" aria-pressed="false">30 days</button>
-    </div>
-    <div class="segs" role="group" aria-label="Sort">
-      <button type="button" class="seg sort" data-sort="worst" aria-pressed="true">😬 Worst first</button>
-      <button type="button" class="seg sort" data-sort="best" aria-pressed="false">😌 Best first</button>
-      <button type="button" class="seg sort" data-sort="az" aria-pressed="false">A–Z</button>
-    </div>
-    <span class="filter-note" id="period-note"></span>
-  </div>
-
   <div id="stale" class="stale" role="status" hidden></div>
-
-  <section class="awards" aria-label="Awards">
-    <a class="award worst" id="worst-card">
-      <div class="award-kicker">🏆 Most Reliably Unreliable</div>
-      <div class="award-main"><span class="award-name" id="worst-name">–</span><span id="worst-grade"></span></div>
-      <p class="award-detail" id="worst-detail"></p>
-    </a>
-    <a class="award best" id="best-card">
-      <div class="award-kicker">🎖️ Actually Does Its Job</div>
-      <div class="award-main"><span class="award-name" id="best-name">–</span><span id="best-grade"></span></div>
-      <p class="award-detail" id="best-detail"></p>
-    </a>
-  </section>
-
-  <section class="cards" id="cards" aria-label="Report card for each line"></section>
-
-  <footer id="about" class="about">
-    <h2>How we grade</h2>
-    <p>Each line, and each direction, gets a 0–100 score for the chosen period. Rush-hour trains count double (inbound arriving 6:00–9:30am, outbound leaving 4:00–7:00pm, weekdays):</p>
-    <ul>
-      <li><strong>50%:</strong> share of scheduled trains that actually ran. A ghost train is a total failure.</li>
-      <li><strong>30%:</strong> share of finished trips on time, by SEPTA's own rule (5 minutes late or less at the last stop).</li>
-      <li><strong>20%:</strong> how late trips ran on average, capped at 15 minutes.</li>
-    </ul>
-    <p>Grades: A 90+, B 80+, C 70+, D 60+, F below 60. A line is ranked only with enough observed trips in the period (<span id="min-rank"></span>). Trains we couldn't observe are "unknown" and never counted against SEPTA, and for the 7- and 30-day views a past day only counts if we observed at least 80% of its trains. Through trains that cross Center City count toward each line they run on.</p>
-    <p id="corrections"><strong>Correction, December 24, 2026:</strong> we had been treating SEPTA&rsquo;s &ldquo;no GPS&rdquo; placeholder as a real location and delay. That wrongly marked many trains as cut short or late, and counted some canceled trains as having run. We fixed the rule and re-scored every archived day. Every line&rsquo;s score went up, by about 1 to 6 points.</p>
-    <p class="fine-print">Schedule data: SEPTA GTFS, used under SEPTA&rsquo;s Trip Planning Data License Agreement. Real-time data: SEPTA&rsquo;s public feeds. All numbers are our own calculations from that data, provided as is. Regional Fail is an independent, non-commercial project and is not affiliated with or endorsed by SEPTA. No SEPTA logos or trademarks are used.</p>
-  </footer>
-
+  <main class="lines">
+    <h2>Out of 10 trains, how many are on time?</h2>
+    <div class="bar">
+      <div class="segs" role="group" aria-label="Time frame">
+        <button type="button" class="seg" data-range="today" aria-pressed="false">Today</button>
+        <button type="button" class="seg" data-range="week" aria-pressed="false">Past week</button>
+        <button type="button" class="seg" data-range="month" aria-pressed="true">Past month</button>
+        <button type="button" class="seg" data-range="all" aria-pressed="false">All</button>
+      </div>
+      <span class="filter-note" id="dates" role="status">Loading…</span>
+    </div>
+    <p class="verdict" id="verdict"></p>
+    <div id="key"></div>
+    <ol class="rows" id="rows"></ol>
+  </main>
+  <footer class="foot">Independent and non-commercial. Not affiliated with SEPTA. Schedule data: SEPTA GTFS. <a href="how.html">How this works</a></footer>
   <script type="module" src="js/lines.js"></script>
 </body>
 </html>

@@ -68,8 +68,8 @@ export const band = late => BANDS.find(b => Math.max(0, late ?? 0) <= b.max);
 /** Plain-language status for a train record. */
 export function statusText(rec) {
   switch (rec.status) {
-    case 'ghost': return rec.ghost === 'confirmed' ? 'Ghost 👻 (SEPTA confirmed canceled)'
-      : rec.ghost === 'pre-canceled' ? 'Ghost 👻 (removed from timetable)' : 'Ghost 👻 (never showed up)';
+    case 'ghost': return rec.ghost === 'confirmed' ? 'Canceled by SEPTA'
+      : rec.ghost === 'pre-canceled' ? 'Removed from the timetable' : 'Never showed up';
     case 'partial': return rec.legs?.some(l => l.ghost === 'skipped') ? 'Cut short (skipped part of its run)' : 'Partial trip';
     case 'running': return 'Running';
     case 'done': return 'Finished';
@@ -87,25 +87,9 @@ export const DIRS = {
 export const DIR_ORDER = ['Inbound', 'Outbound'];
 export const dirFromKey = k => DIR_ORDER.find(d => DIRS[d].key === k) || null;
 
-/** Grade colors reuse the status palette; the letter always travels with the color. */
-export const GRADES = {
-  A: { color: '#0ca30c', ink: '#ffffff', quip: 'Suspiciously competent.' },
-  B: { color: '#0ca30c', ink: '#ffffff', quip: 'Not bad. For SEPTA.' },
-  C: { color: '#fab219', ink: '#0b0b0b', quip: 'Mid. Very mid.' },
-  D: { color: '#d03b3b', ink: '#ffffff', quip: 'Bring a book.' },
-  F: { color: '#d03b3b', ink: '#ffffff', quip: 'Traffic? LOL.' },
-};
-
 export function lineNames(rec, network) {
   const names = Object.fromEntries(network.lines.map(l => [l.id, l.name]));
   return rec.legs?.length ? rec.legs.map(l => `${names[l.route] || l.route} ${DIRS[l.dir]?.icon || ''} ${l.dir.toLowerCase()}`).join(' → ') : `${rec.tv_line || 'Unscheduled'} (not in timetable)`;
-}
-
-/** Grade sticker element: letter on its grade color. */
-export function gradeBadge(grade, size = '') {
-  if (!grade) return el('span', { class: `grade-badge none ${size}`, title: 'Not enough data yet' }, '–');
-  const g = GRADES[grade];
-  return el('span', { class: `grade-badge ${size}`, style: `--g:${g.color};--gi:${g.ink}`, title: `Grade ${grade}` }, grade);
 }
 
 export const stopName = (network, id) => network.stops[id]?.[0] || id;
@@ -127,36 +111,3 @@ export function el(tag, attrs = {}, ...children) {
   for (const c of children) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
   return node;
 }
-
-export function renderRules(rules) {
-  const ul = document.getElementById('rules');
-  if (!ul || !rules) return;
-  const items = [
-    `On time means ${rules.onTimeMaxLate} minutes late or less at the last stop: SEPTA's own "within 6 minutes" rule.`,
-    `A ghost train is a scheduled train that never appears in SEPTA's live feed from ${rules.ghostBeforeDep / 60} minutes before its departure until ${rules.ghostAfterArr / 60} minutes after its scheduled arrival, while we were checking. "Confirmed" ghosts are ones SEPTA itself marked or announced as canceled.`,
-    'Trains SEPTA removes from the timetable after we captured it (usually the day before) still count as canceled.',
-    'A train that runs through Center City onto a second line is scored on each line separately. If it turns back early, the part it skipped counts as a ghost.',
-    `If our own checks had a gap, affected trains are marked "unknown", never counted against SEPTA.`,
-    "When SEPTA has no GPS for a train, its feed lists it at one fixed spot in Center City with a delay that just counts up. We ignore both. If a train is never located at all, it's a ghost if SEPTA canceled it and \"unknown\" if not. If GPS drops out for good mid-trip, the trip counts as run but not as late or on time.",
-    'Lateness is the last delay SEPTA reported before the train left the feed. Checking once a minute can understate the final delay by up to a minute, which works in SEPTA\'s favor.',
-  ];
-  ul.replaceChildren(...items.map(t => el('li', {}, t)));
-}
-
-// ---------- "What is this?" note at the top ----------
-// Shown on first visit; the ✕ hides it (remembered on this device); the "About" link in the header brings it back.
-(function setupIntro() {
-  const intro = document.getElementById('intro');
-  if (!intro) return;
-  const KEY = 'rf-intro-hidden';
-  const hidden = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
-  const remember = v => { try { v ? localStorage.setItem(KEY, '1') : localStorage.removeItem(KEY); } catch { /* private mode */ } };
-  intro.hidden = hidden();
-  document.getElementById('intro-close')?.addEventListener('click', () => { intro.hidden = true; remember(true); });
-  document.getElementById('about-link')?.addEventListener('click', e => {
-    e.preventDefault();
-    intro.hidden = false;
-    remember(false);
-    intro.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-})();

@@ -16,7 +16,7 @@
     "network": "node site/build_network.mjs",
     "images": "node site/build_images.mjs",
     "stops": "node logger/build_stops.mjs",
-    "serve": "node site/build_network.mjs && node site/build_commute.mjs && node scripts/serve.mjs 8080",
+    "serve": "node site/build_network.mjs && node site/build_commute.mjs && node site/build_lines.mjs && node scripts/serve.mjs 8080",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
