@@ -1,13 +1,12 @@
 // Lines: every line counted the same way, least on time first.
 import { getJson, LIVE_BASE, el, setText, renderFreshness, everyMinute, DIR_ORDER, DIRS } from './common.js';
 import { inFrame } from '../lib/commute.mjs';
-import { tallyDay, empty, add, share, trips, ran, clearlyApart } from '../lib/tally.mjs';
-import { tenTrains, key } from './show.js';
+import { tallyDay, empty, add, share, trips, ran } from '../lib/tally.mjs';
+import { tenTrains, key, verdict } from './show.js';
 
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 let names = {}, past = [], today = null, range = 'month', open = null;
 const pct = t => `${Math.round(100 * share(t))}%`;
-const list = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
 const day = d => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
 function collect() {
@@ -20,18 +19,6 @@ function collect() {
     add(l.dirs[dir] ||= empty(), t);
   }
   return { days, lines: Object.values(lines).filter(l => trips(l.all)).sort((a, b) => share(a.all) - share(b.all)) };
-}
-
-/** Name a line as last or first only if it is clearly apart from the others; otherwise say it's a tie. */
-function verdict(lines) {
-  const end = (order, one, tie) => {
-    const tied = order.filter(l => l === order[0] || !clearlyApart(l.all, order[0].all));
-    if (tied.length > 4) return [`Too close to say which line is ${tie}. `];
-    return tied.length === 1 ? [el('strong', {}, order[0].name), ` ${one} (${pct(order[0].all)}). `]
-      : [el('strong', {}, list(tied.map(l => l.name))), ` are too close to call for ${tie}. `];
-  };
-  if (lines.length < 2) return [];
-  return [...end(lines, 'was on time least often', 'least on time'), ...end([...lines].reverse(), 'was on time most often', 'most on time')];
 }
 
 function row(l) {

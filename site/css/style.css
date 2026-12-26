@@ -185,3 +185,17 @@ button { font: inherit; }
 .how h2 { color: var(--ink); font-size: 26px; }
 .how h3 { color: var(--ink); margin: 26px 0 4px; font-size: 17px; }
 .how p { margin: 0 0 8px; }
+
+/* ---------- history page ---------- */
+.pick { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--ring); border-radius: 999px; padding: 8px 12px; }
+.mini { list-style: none; margin: 0 0 14px; padding: 6px 14px; background: var(--surface); border-radius: 10px; }
+.mini li { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(130px, 1.5fr) 44px; gap: 14px; align-items: center; padding: 7px 0; font-size: 14px; }
+.mini .ten i { height: 12px; border-radius: 4px 4px 2px 2px; }
+.rows .verdict { font-size: 14px; margin: 0 4px 10px; }
+
+/* Rows open: a small arrow says so. */
+.row strong::after { content: '›'; display: inline-block; margin-left: 8px; color: var(--muted); font-weight: 400; transition: transform 0.15s; }
+.row[aria-expanded="true"] strong::after { transform: rotate(90deg); }
+/* Four menu items on one line on a phone. */
+.nav a { white-space: nowrap; }
+@media (max-width: 480px) { .nav { gap: 2px; } .nav a { font-size: 13px; padding: 8px 7px; letter-spacing: -0.01em; } }

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>History · Regional Fail</title>
+  <meta name="description" content="SEPTA Regional Rail on-time results by week, month and quarter, for every line.">
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d0d0d">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Regional Fail">
+  <meta property="og:title" content="Regional Fail · History">
+  <meta property="og:description" content="SEPTA Regional Rail on-time results by week, month and quarter, for every line.">
+  <meta property="og:url" content="https://regional-fail.github.io/history.html">
+  <meta property="og:image" content="https://regional-fail.github.io/img/og-banner.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A ghost train numbered 404 next to the words Regional Fail: Traffic? LOL. Delays? LMAO.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Regional Fail</h1>
+      <p class="tagline">Traffic? LOL. Delays? LMAO.</p>
+    </div>
+    <nav class="nav"><a href="index.html">🗺️ Live map</a><a href="commute.html">⏱️ My Train</a><a href="lines.html">🚆 Lines</a><a href="history.html" aria-current="page">📅 History</a></nav>
+  </header>
+
+  <main class="lines">
+    <h2>Is it getting better or worse?</h2>
+    <div class="bar">
+      <div class="segs" role="group" aria-label="Group by">
+        <button type="button" class="seg" data-by="week" aria-pressed="true">Weekly</button>
+        <button type="button" class="seg" data-by="month" aria-pressed="false">Monthly</button>
+        <button type="button" class="seg" data-by="quarter" aria-pressed="false">Quarterly</button>
+      </div>
+      <select id="line" class="pick" aria-label="Line"><option value="">All lines</option></select>
+      <span class="filter-note" id="dates" role="status">Loading…</span>
+    </div>
+    <div id="key"></div>
+    <ol class="rows" id="rows"></ol>
+  </main>
+  <footer class="foot">Independent and non-commercial. Not affiliated with SEPTA. Schedule data: SEPTA GTFS. <a href="how.html">How this works</a></footer>
+  <script type="module" src="js/history.js"></script>
+</body>
+</html>
