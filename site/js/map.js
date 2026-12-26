@@ -5,7 +5,8 @@ import {
   setText, el, renderRules, renderFreshness, DIRS, DIR_ORDER, dirFromKey, GRADES, gradeBadge,
 } from './common.js';
 import { emptyAgg, mergeAgg, rates, score as rawScore, SCORE } from '../lib/summary.mjs';
-import { inCorridor } from '../lib/geo.mjs';
+import { inCorridor, isPlaceholder } from '../lib/geo.mjs';
+import { measure, cleanTrail, along, tracksFor } from './trails.js';
 
 // Grades only appear once there are enough observed trips today (half the bar for one direction).
 const MIN_LINE = SCORE.minObservedToRank.today, MIN_DIR = Math.ceil(MIN_LINE / 2);
@@ -78,29 +79,36 @@ function fitTo(lineId) {
 // ---------- geometry over time ----------
 
 function positionAt(rec, T) {
-  const tr = rec.trail;
-  if (!tr?.length || T < tr[0][0]) return null;
+  const tr = rec.path;
+  if (!tr?.length || T < tr[0].t) return null;
   const last = tr.at(-1);
-  if (T >= last[0]) {
-    const stillListed = T <= (rec.last_seen ?? last[0]) + (rec.status === 'running' ? 15 * 60 : 0);
-    return stillListed ? { lon: last[2], lat: last[1], late: last[3] } : null;
+  if (T >= last.t) {
+    const stillListed = T <= (rec.last_seen ?? last.t) + (rec.status === 'running' ? 15 * 60 : 0);
+    return stillListed ? { lon: last.lon, lat: last.lat, late: last.late } : null;
   }
   let i = 0;
-  while (i < tr.length - 1 && tr[i + 1][0] <= T) i++;
+  while (i < tr.length - 1 && tr[i + 1].t <= T) i++;
   const a = tr[i], b = tr[i + 1];
-  const f = (T - a[0]) / (b[0] - a[0] || 1);
-  return { lon: a[2] + (b[2] - a[2]) * f, lat: a[1] + (b[1] - a[1]) * f, late: a[3] };
+  if (b.gap) return { lon: a.lon, lat: a.lat, late: a.late };
+  const [lon, lat] = along(a, b, rec.tracks, (T - a.t) / (b.t - a.t || 1)).at(-1);
+  return { lon, lat, late: a.late };
 }
 
+/** The trail so far as pieces of track: a new piece starts wherever we lost the train. */
 function trailUpTo(rec, T) {
-  const coords = [];
-  for (const p of rec.trail || []) { if (p[0] > T) break; coords.push([p[2], p[1]]); }
-  const pos = positionAt(rec, T);
-  if (pos && coords.length) coords.push([pos.lon, pos.lat]);
-  return coords;
+  const pieces = [];
+  const tr = rec.path || [];
+  for (let i = 1; i < tr.length && tr[i - 1].t < T; i++) {
+    const a = tr[i - 1], b = tr[i];
+    if (b.gap) { pieces.push([]); continue; }
+    if (!pieces.length) pieces.push([]);
+    const whole = b.t <= T;
+    pieces.at(-1).push(...(whole ? (b.line ||= along(a, b, rec.tracks)) : along(a, b, rec.tracks, (T - a.t) / (b.t - a.t || 1))));
+  }
+  return pieces.filter(p => p.length >= 2);
 }
 
-const finalLate = rec => (rec.trail?.length ? rec.trail.at(-1)[3] : rec.late_max ?? 0);
+const finalLate = rec => (rec.path?.length ? rec.path.at(-1).late : rec.late_max ?? 0);
 
 /** Ghosts: whole trains that never ran, plus legs a through train skipped (filtered by selection). */
 function ghostsAt(T) {
@@ -108,7 +116,7 @@ function ghostsAt(T) {
   for (const rec of trains) {
     if (rec.status === 'ghost' && rec.dep <= T && trainMatches(rec)) out.push({ rec, stop: rec.legs[0]?.from, kind: rec.ghost, dep: rec.dep });
     for (const leg of rec.legs || []) {
-      if (leg.ghost === 'skipped' && leg.dep <= T && legMatches(leg)) out.push({ rec, stop: leg.from, kind: 'skipped', leg, dep: leg.dep });
+      if (rec.status !== 'ghost' && leg.ghost && leg.dep <= T && legMatches(leg)) out.push({ rec, stop: leg.from, kind: leg.ghost, leg, dep: leg.dep });
     }
   }
   return out.sort((a, b) => a.dep - b.dep);
@@ -127,9 +135,9 @@ function render(T) {
         train: rec.train, label: rec.train, color: b.color, radius: b.radius, late: pos.late > 5 ? `+${pos.late}` : '' } });
     }
     const coords = trailUpTo(rec, T);
-    if (coords.length >= 2) {
+    if (coords.length) {
       const finished = !pos;
-      lines.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { train: rec.train, color: band(finished ? finalLate(rec) : pos.late).color, finished } });
+      lines.push({ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: coords }, properties: { train: rec.train, color: band(finished ? finalLate(rec) : pos.late).color, finished } });
     }
   }
   map.getSource('trains')?.setData({ type: 'FeatureCollection', features: points });
@@ -278,7 +286,7 @@ function statBlock(dir) {
       el('div', {}, el('b', {}, agg.ghosts ? `${agg.ghosts} 👻` : '0'), el('span', {}, 'ghosts')),
       el('div', {}, el('b', {}, fmtPct(r.on_time_rate)), el('span', {}, `on time · ${agg.finished} trip${agg.finished === 1 ? '' : 's'}`)),
       el('div', {}, el('b', {}, r.avg_late == null ? '–' : `${r.avg_late.toFixed(1)}m`), el('span', {}, 'avg late'))),
-    el('p', { class: 'dir-sub' }, `${agg.ran} of ${agg.ran + agg.ghosts} observed trips ran${agg.unknown ? ` · ${agg.unknown} we weren’t watching` : ''}`));
+    el('p', { class: 'dir-sub' }, `${agg.ran} of ${agg.ran + agg.ghosts} observed trips ran${agg.unknown ? ` · ${agg.unknown} we couldn’t judge` : ''}`));
   block.querySelector('.dir-title').addEventListener('click', () => select({ dir: sel.dir === dir ? null : dir }));
   if (ghosts.length) block.append(el('ul', { class: 'mini-list' }, ...ghosts.slice(0, 6).map(g => el('li', {}, '👻 ', el('strong', {}, `#${g.rec.train}`), ` ${fmtTime(g.dep)}`, el('span', { class: 'badge' }, g.kind === 'skipped' ? 'cut short' : g.kind)))));
   if (runningLate.length) block.append(el('ul', { class: 'mini-list' }, ...runningLate.map(t => el('li', {}, el('span', { class: 'mini-dot', style: `--c:${band(t.late_now).color}` }), el('strong', {}, `#${t.train}`), ` running ${Math.max(0, t.late_now ?? 0)} min late`))));
@@ -355,11 +363,22 @@ for (const b of document.querySelectorAll('.dir-toggle .seg')) b.addEventListene
 
 // ---------- data ----------
 
+let linePaths = null;
+const pathCache = new Map();   // only trains with new points are worked out again
+
 async function refresh() {
   ({ latest, day } = await loadLive());
   trains = [...Object.values(day.trains), ...Object.values(day.extras || {})];
-  // Drop GPS glitch points SEPTA's feed sometimes reports far off a train's route (same rule the logger uses).
-  for (const rec of trains) if (rec.trail?.length) rec.trail = rec.trail.filter(p => inCorridor([p[1], p[2]], rec.legs, network.stops));
+  // Snap trails to the tracks and drop SEPTA's GPS glitches (see trails.js).
+  linePaths ||= Object.fromEntries(network.lines.map(l => [l.id, l.paths.map(measure)]));
+  for (const rec of trains) {
+    if (!rec.trail?.length) continue;
+    const cached = pathCache.get(`${latest.current}|${rec.train}`);
+    if (cached?.n === rec.trail.length) { rec.path = cached.path; rec.tracks = cached.tracks; continue; }
+    rec.tracks = cached?.tracks || tracksFor(rec, linePaths, network.stops);
+    rec.path = cleanTrail(rec.trail.filter(p => !isPlaceholder([p[1], p[2]]) && inCorridor([p[1], p[2]], rec.legs, network.stops)), rec.tracks);
+    pathCache.set(`${latest.current}|${rec.train}`, { n: rec.trail.length, path: rec.path, tracks: rec.tracks });
+  }
   slider.min = String(day.polls?.[0]?.[0] ?? latest.updated_at);
   slider.max = String(latest.updated_at);
   if (liveMode) slider.value = slider.max;
@@ -405,9 +424,8 @@ function addLayers() {
 async function start() {
   network = await getJson('static/network.json');
   readHash();
-  await new Promise(r => (map.loaded() ? r() : map.on('load', r)));
-  addLayers();
-  applySelection(true);
+  // The numbers don't wait for the map: it draws whatever has arrived once its own tiles are ready.
+  const mapReady = new Promise(r => (map.loaded() ? r() : map.on('load', r))).then(() => { addLayers(); applySelection(true); });
   try {
     await refresh();
   } catch (e) {
@@ -415,6 +433,7 @@ async function start() {
     setText('traffic-detail', 'The logger hasn’t produced data yet. Check back in a few minutes.');
     console.error(e);
   }
+  await mapReady;
   window.addEventListener('hashchange', () => { readHash(); applySelection(true); });
   setInterval(() => refresh().catch(console.error), REFRESH_MS);
   setInterval(() => latest && renderFreshness(latest.updated_at), 30_000);

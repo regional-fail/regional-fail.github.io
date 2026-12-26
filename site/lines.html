@@ -27,7 +27,7 @@
       <h1>Regional Fail</h1>
       <p class="tagline">Traffic? LOL. Delays? LMAO.</p>
     </div>
-    <nav class="nav"><a href="index.html">🗺️ Live map</a><a href="lines.html" aria-current="page">📋 Report cards</a><a href="#about">How we grade</a><a href="#intro" id="about-link">About</a></nav>
+    <nav class="nav"><a href="index.html">🗺️ Live map</a><a href="commute.html">⏱️ My Train</a><a href="lines.html" aria-current="page">📋 Report cards</a><a href="#about">How we grade</a><a href="#intro" id="about-link">About</a></nav>
   </header>
 
   <section class="intro" id="intro" aria-label="About Regional Fail">
@@ -77,6 +77,7 @@
       <li><strong>20%:</strong> how late trips ran on average, capped at 15 minutes.</li>
     </ul>
     <p>Grades: A 90+, B 80+, C 70+, D 60+, F below 60. A line is ranked only with enough observed trips in the period (<span id="min-rank"></span>). Trains we couldn't observe are "unknown" and never counted against SEPTA, and for the 7- and 30-day views a past day only counts if we observed at least 80% of its trains. Through trains that cross Center City count toward each line they run on.</p>
+    <p id="corrections"><strong>Correction, December 24, 2026:</strong> we had been treating SEPTA&rsquo;s &ldquo;no GPS&rdquo; placeholder as a real location and delay. That wrongly marked many trains as cut short or late, and counted some canceled trains as having run. We fixed the rule and re-scored every archived day. Every line&rsquo;s score went up, by about 1 to 6 points.</p>
     <p class="fine-print">Schedule data: SEPTA GTFS, used under SEPTA&rsquo;s Trip Planning Data License Agreement. Real-time data: SEPTA&rsquo;s public feeds. All numbers are our own calculations from that data, provided as is. Regional Fail is an independent, non-commercial project and is not affiliated with or endorsed by SEPTA. No SEPTA logos or trademarks are used.</p>
   </footer>
 

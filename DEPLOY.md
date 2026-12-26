@@ -20,6 +20,20 @@ Redeploy the Worker after changing `logger/lib` or `worker/`:
 npx wrangler deploy --cwd worker
 ```
 
+## Re-scoring the archive
+
+`logger/rescore.mjs` re-judges archived days with the no-GPS placeholder rule (`isPlaceholder` in
+`logger/lib/geo.mjs`). It needs the map trails from the `traces-YYYY` branch and is safe to run more than once.
+Deploy the Worker first: days it finishes on the old code are archived with the old rule, so re-score again
+after the last of those days has been pulled.
+
+```powershell
+git worktree add ../rf-traces origin/traces-2026
+```
+```powershell
+$env:TRACES_DIR = "../rf-traces"; node logger/rescore.mjs --dry-run
+```
+
 ## Durable Object read budget
 
 The free plan allows 5,000,000 SQLite rows read per UTC day. Poll history is

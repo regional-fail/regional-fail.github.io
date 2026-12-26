@@ -72,7 +72,8 @@ export function rates(agg) {
 
 /** "Traffic conditions" banner from what is running right now. */
 export function trafficLevel(running, recentGhosts) {
-  const avg = running.length ? running.reduce((a, r) => a + Math.max(0, r.late_now || 0), 0) / running.length : 0;
+  const known = running.filter(r => r.late_now != null);   // a train SEPTA has no GPS for has no real delay
+  const avg = known.length ? known.reduce((a, r) => a + Math.max(0, r.late_now), 0) / known.length : 0;
   let level = avg <= 3 ? 'Light' : avg <= 7 ? 'Moderate' : avg <= 12 ? 'Heavy' : 'Gridlock';
   if (recentGhosts >= 3 && level === 'Light') level = 'Moderate';
   return { level, avg_late_now: Math.round(avg * 10) / 10, running: running.length, recent_ghosts: recentGhosts };

@@ -15,6 +15,7 @@ export const paths = {
   daysDir: path.join(OUT, 'live', 'days'),
   latest: path.join(OUT, 'live', 'latest.json'),
   archiveDay: date => path.join(DATA, 'archive', ...date.split('-').slice(0, 2), `${date.split('-')[2]}.json.gz`),
+  stopsDay: date => path.join(DATA, 'stops', ...date.split('-').slice(0, 2), `${date.split('-')[2]}.json.gz`),
   archiveIndex: path.join(DATA, 'archive', 'index.json'),
   traceDay: date => path.join(TRACES, date.slice(0, 4), `${date}.json.gz`),
   raw: path.join(OUT, 'raw'),

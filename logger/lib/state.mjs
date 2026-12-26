@@ -1,13 +1,13 @@
 // Day state: one JSON document per service date holding the baseline timetable plus everything observed.
 import { RULES } from './rules.mjs';
-import { km, inCorridor } from './geo.mjs';
+import { km, inCorridor, isPlaceholder } from './geo.mjs';
 import { classifyTrain } from './classify.mjs';
 import { canceledTrainsFromText } from './alerts.mjs';
 
 export const STATE_VERSION = 1;
 
 function legFromSchedule(l) {
-  return { ...l, polls: 0, late_final: null, late_max: null };
+  return { ...l, polls: 0, located: 0, late_final: null, late_max: null };
 }
 
 /** New day state from a schedule (see gtfs.scheduleForDate). The schedule becomes the baseline. */
@@ -64,10 +64,29 @@ export function currentLeg(rec, now, lateMin) {
   return idx;
 }
 
+/** A sighting with no GPS behind it: the train is listed, but where it is and how late it is are unknown. */
+function observePlaceholder(rec, t, now) {
+  rec.first_seen ??= now;
+  rec.last_seen = now;
+  rec.polls = (rec.polls || 0) + 1;
+  if (t.cars.length) rec.cars = t.cars;
+  Object.assign(rec, { tv_line: t.line, service: t.service, tv_source: t.source, tv_dest: t.dest, cur: t.cur, next: t.next, trainno: t.trainno });
+  if (rec.legs?.length) {
+    const i = currentLeg(rec, now, t.late);
+    rec.cur_leg = i;
+    rec.legs[i].polls++;
+    rec.legs[i].lost = true;   // until it is located again
+  }
+}
+
 function observe(rec, t, now, stops) {
   rec.listed_first ??= now;
   if (!t.reporting) { rec.listed_last = now; return; }   // listed but not running yet ("999")
+  // Days opened before GPS evidence was tracked: a train not seen yet can still be judged by the new rule.
+  if (!rec.first_seen) for (const l of rec.legs || []) l.located ??= 0;
   const pos = [t.lat, t.lon];
+  // No GPS: SEPTA lists the train at a placeholder point with a made-up delay. Note that it was listed, nothing more.
+  if (isPlaceholder(pos)) { observePlaceholder(rec, t, now); return; }
   // SEPTA's feed sometimes reports a train at a fixed default point far off its route. The sighting and its
   // delay still count; the bogus location is ignored (it would draw a line across the map and could make
   // the trip look cut short).
@@ -76,6 +95,8 @@ function observe(rec, t, now, stops) {
   rec.first_seen ??= now;
   if (goodPos) { rec.first_pos ??= pos; rec.last_pos = pos; }
   rec.last_seen = now;
+  rec.first_located ??= now;
+  rec.last_located = now;
   rec.polls = (rec.polls || 0) + 1;
   rec.late_now = t.late;
   rec.late_max = Math.max(rec.late_max ?? t.late, t.late);
@@ -91,6 +112,9 @@ function observe(rec, t, now, stops) {
     rec.cur_leg = i;
     const leg = rec.legs[i];
     leg.polls++;
+    if (leg.located != null) leg.located++;   // absent on days opened before this rule existed
+    if (goodPos) leg.last_pos = pos;
+    leg.lost = false;
     leg.late_final = t.late;
     leg.late_max = Math.max(leg.late_max ?? t.late, t.late);
   }

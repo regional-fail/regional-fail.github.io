@@ -75,7 +75,7 @@ export function statusText(rec) {
     case 'done': return 'Finished';
     case 'missing': return 'Not seen yet (overdue)';
     case 'upcoming': return 'Scheduled';
-    default: return 'Unknown (we weren’t watching)';
+    default: return 'Unknown (not enough evidence to judge)';
   }
 }
 
@@ -137,6 +137,7 @@ export function renderRules(rules) {
     'Trains SEPTA removes from the timetable after we captured it (usually the day before) still count as canceled.',
     'A train that runs through Center City onto a second line is scored on each line separately. If it turns back early, the part it skipped counts as a ghost.',
     `If our own checks had a gap, affected trains are marked "unknown", never counted against SEPTA.`,
+    "When SEPTA has no GPS for a train, its feed lists it at one fixed spot in Center City with a delay that just counts up. We ignore both. If a train is never located at all, it's a ghost if SEPTA canceled it and \"unknown\" if not. If GPS drops out for good mid-trip, the trip counts as run but not as late or on time.",
     'Lateness is the last delay SEPTA reported before the train left the feed. Checking once a minute can understate the final delay by up to a minute, which works in SEPTA\'s favor.',
   ];
   ul.replaceChildren(...items.map(t => el('li', {}, t)));

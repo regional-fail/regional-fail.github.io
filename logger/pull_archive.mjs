@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { paths } from './lib/paths.mjs';
 import { writeGz, updateIndex } from './archive.mjs';
+import { buildStops } from './build_stops.mjs';
 
 export async function pullArchive({ workerUrl = process.env.WORKER_URL, log = console.log } = {}) {
   if (!workerUrl) throw new Error('WORKER_URL is not set');
@@ -21,6 +22,7 @@ export async function pullArchive({ workerUrl = process.env.WORKER_URL, log = co
     writeGz(paths.archiveDay(date), record);
     writeGz(paths.traceDay(date), traces);
     updateIndex(record);
+    buildStops(date, log);
     const s = record.summary.system.all;
     log(`archived ${date}: ${record.polling.ok} polls, ${s.due} legs due, ${s.ghosts} ghosts, ${s.unknown} unknown`);
     pulled.push(date);

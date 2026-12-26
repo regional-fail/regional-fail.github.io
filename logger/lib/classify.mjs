@@ -11,6 +11,11 @@ export function pollsIn(polls, from, to) {
 
 const norm = s => String(s || '').toLowerCase().replace(/\b(station|transit center|st|street)\b/g, '').replace(/[^a-z0-9]/g, '');
 
+// Days opened before we tracked GPS evidence have no `located` counts: judge those the old way.
+const tracksGps = rec => rec.legs[0]?.located != null;
+const startLocated = rec => !tracksGps(rec) || rec.first_located === rec.first_seen;
+const endLocated = rec => !tracksGps(rec) || rec.last_located === rec.last_seen;
+
 /** Did the train's sightings stop short of (or start past) its scheduled ends? */
 function partialCheck(rec, stops, polls) {
   const flags = [];
@@ -18,16 +23,47 @@ function partialCheck(rec, stops, polls) {
   // Only judge an early end if we kept polling while it should still have been running.
   const expectedEnd = rec.arr + Math.max(0, rec.late_now || 0) * 60;
   const watchedEnd = pollsIn(polls, rec.last_seen + 1, expectedEnd) >= RULES.minPollsForVerdict;
-  if (watchedEnd && rec.last_pos && dest && km(rec.last_pos, [dest[1], dest[2]]) > RULES.partialKm && norm(rec.next) !== norm(dest[0])) {
+  if (watchedEnd && endLocated(rec) && rec.last_pos && dest && km(rec.last_pos, [dest[1], dest[2]]) > RULES.partialKm && norm(rec.next) !== norm(dest[0])) {
     flags.push('ended_early');
   }
   // Only judge a late start if we were polling before departure and never saw it listed at the origin.
   const watchedDeparture = pollsIn(polls, rec.dep - RULES.ghostBeforeDep, rec.dep) > 0;
-  if (rec.first_pos && origin && watchedDeparture && rec.listed_first >= rec.first_seen &&
+  if (startLocated(rec) && rec.first_pos && origin && watchedDeparture && rec.listed_first >= rec.first_seen &&
       km(rec.first_pos, [origin[1], origin[2]]) > RULES.partialKm) {
     flags.push('started_late');
   }
   return flags;
+}
+
+/** Did SEPTA cancel this leg? A GTFS-realtime notice names one leg's trip; alert text covers the whole train. */
+function legCanceled(rec, leg) {
+  return (rec.alert_canceled || []).some(note => {
+    const trip = note.match(/^GTFS-realtime marked trip ([A-Z]+)/);
+    return trip ? trip[1] === leg.route : !rec.first_located;
+  });
+}
+
+/**
+ * Settle a finished leg on which SEPTA's feed never located the train (only its no-GPS placeholder).
+ * SEPTA canceled it -> confirmed ghost. Otherwise we can't tell whether it ran -> unknown.
+ */
+export function settleUnlocatedLeg(rec, leg) {
+  const canceled = legCanceled(rec, leg);
+  Object.assign(leg, { status: canceled ? 'ghost' : 'unknown', ghost: canceled ? 'confirmed' : null, late_final: null, late_max: null });
+}
+
+/** GPS was lost before the leg's end and never came back: its final delay is unknown. */
+export function lostBeforeEnd(leg, stops) {
+  const dest = stops[leg.to];
+  return !!(leg.lost && leg.last_pos && dest && km(leg.last_pos, [dest[1], dest[2]]) > RULES.partialKm);
+}
+
+/** Whole-train status once each leg is settled. */
+export function settleTrainStatus(rec) {
+  const is = (...s) => rec.legs.every(l => s.includes(l.status));
+  if (is('ghost')) { rec.status = 'ghost'; rec.ghost = 'confirmed'; }
+  else if (is('ghost', 'unknown')) rec.status = 'unknown';
+  else if (rec.status === 'done' && rec.legs.some(l => l.status === 'ghost')) rec.status = 'partial';
 }
 
 /**
@@ -64,7 +100,10 @@ export function classifyTrain(rec, now, polls, stops) {
   // Per leg: a leg the train never reached (e.g. turned back at Center City) counts as skipped.
   rec.legs.forEach((leg, i) => {
     leg.ghost = null;
+    // Never located on this leg, or lost for good before reaching it: no evidence either way.
+    if (gone && (leg.polls > 0 ? leg.located === 0 : !endLocated(rec))) { settleUnlocatedLeg(rec, leg); return; }
     if (leg.polls > 0) {
+      if (gone && lostBeforeEnd(leg, stops)) leg.late_final = null;
       const isFirst = i === 0, isLast = i === rec.legs.length - 1;
       const legPartial = (isLast && flags.includes('ended_early')) || (isFirst && flags.includes('started_late'));
       leg.status = !gone ? (i === rec.cur_leg ? 'running' : 'done') : legPartial ? 'partial' : 'done';
@@ -77,7 +116,7 @@ export function classifyTrain(rec, now, polls, stops) {
     else if (!gone) leg.status = 'missing';
     else leg.status = 'unknown';
   });
-  if (rec.status === 'done' && rec.legs.some(l => l.ghost === 'skipped')) rec.status = 'partial';
+  if (gone) settleTrainStatus(rec);
   return rec;
 }
 

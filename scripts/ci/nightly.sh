@@ -43,7 +43,8 @@ if [ -d "$WORK/traces" ]; then
 fi
 
 # 4. One commit to main
-git add data/archive data/gtfs data/schedule
+mkdir -p data/stops
+git add data/archive data/gtfs data/schedule data/stops
 if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
 days="$(git diff --cached --name-only -- data/archive | sed -n 's#data/archive/\([0-9]*\)/\([0-9]*\)/\([0-9]*\)\.json\.gz#\1-\2-\3#p' | tr '\n' ' ')"
 commit -m "data: ${days:+archive $days}schedules$(git diff --cached --quiet -- data/gtfs || echo ', timetable update')"

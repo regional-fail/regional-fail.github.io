@@ -1,0 +1,52 @@
+/* My Train page */
+.commute { max-width: 980px; margin: 0 auto; padding: 18px 20px 40px; }
+.c-title { font-size: 26px; margin: 4px 0 14px; letter-spacing: -0.01em; }
+.c-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+.c-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); min-width: 0; }
+.c-form select { font: inherit; font-size: 16px; color: var(--ink); background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 10px; width: 100%; }
+.c-form select:disabled { color: var(--muted); }
+.c-status { color: var(--ink-2); }
+.c-hero { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 18px; margin: 18px 0 14px; }
+.c-hero p { margin: 0; color: var(--ink-2); font-size: 16px; }
+.c-hero .c-big { color: var(--ink); font-size: clamp(34px, 7vw, 54px); font-weight: 800; line-height: 1.1; margin: 4px 0; letter-spacing: -0.02em; }
+.c-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; align-items: start; }
+.c-way { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 16px; min-width: 0; }
+.c-way h3 { margin: 0; font-size: 18px; }
+.c-way h4 { margin: 18px 0 8px; font-size: 14px; }
+.c-route { margin: 2px 0 14px; font-size: 13px; color: var(--muted); }
+.c-bars { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 10px; align-items: center; font-size: 14px; color: var(--ink-2); }
+.c-bars b { color: var(--ink); font-size: 18px; white-space: nowrap; }
+.c-bar { display: flex; height: 20px; border-radius: 4px; overflow: hidden; }
+.c-bar i { display: block; height: 100%; }
+.c-bar .plan { background: var(--accent); }
+.c-bar .extra { background: var(--warning); margin-left: 2px; }
+.c-split { margin: 12px 0 0; font-size: 14px; color: var(--ink-2); }
+.c-counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
+.c-counts li { background: var(--surface-2); border-radius: 8px; padding: 8px; font-size: 12px; color: var(--ink-2); border-top: 3px solid var(--c); }
+.c-counts b { display: block; font-size: 20px; color: var(--ink); }
+.c-days { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.c-days th { text-align: left; font-size: 12px; font-weight: 400; color: var(--muted); padding: 4px 6px 4px 0; }
+.c-days td { padding: 7px 6px 7px 0; border-top: 1px solid var(--grid); color: var(--ink-2); vertical-align: top; }
+.c-days td:last-child, .c-days th:last-child { text-align: right; padding-right: 0; }
+.c-days td:last-child { color: var(--ink); font-weight: 700; white-space: nowrap; }
+.c-days s { color: var(--muted); }
+.c-days .c-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; }
+.c-days small { display: block; color: var(--muted); }
+.c-way details { margin-top: 8px; }
+.c-way summary { cursor: pointer; font-size: 13px; color: var(--ink-2); padding: 6px 0; }
+.c-other { display: flex; flex-direction: column; gap: 6px; }
+.c-other button { display: flex; justify-content: space-between; gap: 10px; text-align: left; background: var(--surface-2); color: var(--ink-2); border: 1px solid transparent; border-radius: 8px; padding: 9px 10px; font-size: 14px; cursor: pointer; }
+.c-other button:hover { border-color: var(--ink-2); }
+.c-other button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); }
+.c-other b { color: var(--ink); }
+.c-foot { margin-top: 20px; font-size: 12px; color: var(--muted); }
+
+/* Time frame */
+.c-frame { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 18px; }
+.c-frame .segs { flex-wrap: wrap; }
+.c-dows { display: flex; gap: 4px; }
+.c-dows button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--ring); background: none; color: var(--muted); font-size: 13px; padding: 0; cursor: pointer; }
+.c-dows button:hover { border-color: var(--ink-2); }
+.c-dows button[aria-pressed="true"] { background: var(--surface-3); color: var(--ink); font-weight: 700; border-color: var(--ink-2); }
+.c-dates { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 14px; }
+.c-dates input { font: inherit; color: var(--ink); background: var(--surface-2); border: 1px solid var(--ring); border-radius: 8px; padding: 7px 9px; }

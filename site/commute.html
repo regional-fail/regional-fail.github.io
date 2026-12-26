@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Train · Regional Fail</title>
+  <meta name="description" content="How long your SEPTA Regional Rail commute is supposed to take, and how long it really takes.">
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <meta name="theme-color" content="#0d0d0d">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Regional Fail">
+  <meta property="og:title" content="Regional Fail · My Train">
+  <meta property="og:description" content="How long your commute is supposed to take, and how long it really takes.">
+  <meta property="og:url" content="https://regional-fail.github.io/commute.html">
+  <meta property="og:image" content="https://regional-fail.github.io/img/og-banner.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/commute.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Regional Fail</h1>
+      <p class="tagline">Traffic? LOL. Delays? LMAO.</p>
+    </div>
+    <nav class="nav"><a href="index.html">🗺️ Live map</a><a href="commute.html" aria-current="page">⏱️ My Train</a><a href="lines.html">📋 Report cards</a></nav>
+  </header>
+
+  <main class="commute">
+    <h2 class="c-title">How much time is your train costing you?</h2>
+    <form class="c-form" id="form">
+      <label>Line <select id="line"></select></label>
+      <label>Home station <select id="home"></select></label>
+      <label>Work station <select id="work"></select></label>
+      <label>Train to work <select id="am"></select></label>
+      <label>Train home <select id="pm"></select></label>
+    </form>
+    <p class="c-status" id="status" role="status">Pick your line and stations to see your real commute.</p>
+    <div id="result" hidden></div>
+    <p class="c-foot">Times come from each train&rsquo;s GPS and are accurate to within a few minutes. Your choices stay on this device. Not affiliated with SEPTA.</p>
+  </main>
+  <script type="module" src="js/commute.js"></script>
+</body>
+</html>

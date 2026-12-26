@@ -8,6 +8,16 @@ export function km([lat1, lon1], [lat2, lon2]) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+/**
+ * SEPTA's feed parks a train at this exact point (Suburban Station) when it has no GPS for it, and counts its
+ * "delay" up like a clock from scheduled departure. Neither is a measurement. Trains really at Suburban report
+ * slightly different coordinates, so only an exact match (about 5 cm) counts as the placeholder.
+ */
+export const PLACEHOLDER = [39.9538889, -75.1677778];
+export function isPlaceholder([lat, lon]) {
+  return Math.abs(lat - PLACEHOLDER[0]) < 5e-7 && Math.abs(lon - PLACEHOLDER[1]) < 5e-7;
+}
+
 /** Every Regional Rail line passes through Center City (Suburban Station). */
 export const CENTER_CITY = [39.95389, -75.16778];
 export const CORRIDOR_MARGIN_KM = 10;   // wide enough for lines that bend (e.g. the Main Line north of the Thorndale–Center City box)
