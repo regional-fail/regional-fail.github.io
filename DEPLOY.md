@@ -13,7 +13,6 @@ The website and archive live on a **public** GitHub repo (free Pages + Actions).
 | `yearly-release.yml` | GitHub Actions | Jan 2 | Publishes last year's data as a GitHub Release |
 
 No commits happen during the day. Health check: https://regional-fail.regional-fail.workers.dev/health (polls in the last 24 h vs. 1,440 expected).
-The "Health check" workflow (`.github/workflows/health.yml`) runs hourly and fails, so GitHub sends an email, if the logger stops, SEPTA's feed is down for 30 minutes, a day can't be closed out (`stuck_days` in `/health`), the archive falls behind, or the site doesn't load.
 
 Redeploy the Worker after changing `logger/lib` or `worker/`:
 
@@ -25,8 +24,7 @@ npx wrangler deploy --cwd worker
 
 `logger/rescore.mjs` re-judges archived days with the no-GPS placeholder rule (`isPlaceholder` in
 `logger/lib/geo.mjs`). It needs the map trails from the `traces-YYYY` branch and is safe to run more than once.
-Deploy the Worker first: days it finishes on the old code are archived with the old rule, so re-score again
-after the last of those days has been pulled.
+The Worker switched to this rule during December 26, 2026; the nightly job re-judges that day by itself, and later days don't need it.
 
 ```powershell
 git worktree add ../rf-traces origin/traces-2026

@@ -6,6 +6,10 @@ import { pathToFileURL } from 'node:url';
 import { paths } from './lib/paths.mjs';
 import { writeGz, updateIndex } from './archive.mjs';
 import { buildStops } from './build_stops.mjs';
+import { rescoreDay } from './rescore.mjs';
+
+// The logger got the no-GPS rule partway through this day, so it is re-judged as it arrives. Later days don't need it.
+const LAST_OLD_RULE_DAY = '2026-12-26';
 
 export async function pullArchive({ workerUrl = process.env.WORKER_URL, log = console.log } = {}) {
   if (!workerUrl) throw new Error('WORKER_URL is not set');
@@ -19,6 +23,7 @@ export async function pullArchive({ workerUrl = process.env.WORKER_URL, log = co
   const pulled = [];
   for (const date of available.filter(d => !have.has(d)).sort()) {
     const { record, traces } = await get(`/archive/${date}.json`);
+    if (date <= LAST_OLD_RULE_DAY) log(`${date}: ${rescoreDay(record, traces, JSON.parse(fs.readFileSync(paths.gtfsCache, 'utf8')))} trains re-judged with the no-GPS rule`);
     writeGz(paths.archiveDay(date), record);
     writeGz(paths.traceDay(date), traces);
     updateIndex(record);
