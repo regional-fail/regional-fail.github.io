@@ -3,7 +3,8 @@
 import { kindOf } from './commute.mjs';
 
 export const BUCKETS = ['on', 'late', 'very', 'none'];   // 0-5 min, 6-15, 16+, canceled or cut short
-export const empty = () => ({ on: 0, late: 0, very: 0, none: 0, min: 0 });   // min = minutes late, added up
+export const LONG = 30;   // minutes: a delay that wrecks a commute, counted on its own so averages can't hide it
+export const empty = () => ({ on: 0, late: 0, very: 0, none: 0, min: 0, long: 0 });   // min = minutes late, added up; long = trips 30+ min late
 
 export function bucketOf(leg) {
   // A live trip (it has a check count) judged "cut short" before we tracked GPS evidence: we can't tell. Archived days are re-scored instead.
@@ -26,9 +27,14 @@ export function tallyDay(trains) {
     const t = out[`${leg.route}|${leg.dir}`] ||= empty();
     t[k]++;
     if (k !== 'none') t.min += Math.max(0, leg.late_final);
+    if (k === 'very' && leg.late_final >= LONG) t.long++;
   }
   return out;
 }
+
+/** Every trip 30+ minutes late, longest first: [{ line, dir, no, dep, late }]. dep in epoch seconds. */
+export const longDelays = trains => trains.flatMap(rec => (rec.legs || []).filter(l => bucketOf(l) === 'very' && l.late_final >= LONG)
+  .map(l => ({ line: l.route, dir: l.dir, no: rec.train, dep: l.dep, late: l.late_final }))).sort((a, b) => b.late - a.late);
 
 /** Minutes late with each train counted once, at its last stop. (A train that crosses onto a second line would otherwise add its delay twice.) */
 export function minutesByTrain(trains) {

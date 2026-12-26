@@ -5,6 +5,7 @@ import {
   setText, el, renderFreshness, everyMinute, DIRS, DIR_ORDER, dirFromKey,
 } from './common.js';
 import { tallyDay, bucketOf, minutesByTrain, empty, add, share, trips, ran } from '../lib/tally.mjs';
+import { confirmed, fromTrail } from '../lib/verify.mjs';
 import { tenTrains, key, spanText } from './show.js';
 import { inCorridor, isPlaceholder } from '../lib/geo.mjs';
 import { measure, cleanTrail, along, tracksFor } from './trails.js';
@@ -27,9 +28,20 @@ const map = new maplibregl.Map({
   style: 'https://tiles.openfreemap.org/styles/dark',
   center: [-75.2, 40.03],
   zoom: 9.4,
+  renderWorldCopies: false,
   attributionControl: false,
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+/** Under the zoom buttons: back to the full view (of the picked line, if there is one). */
+const resetControl = {
+  onAdd() {
+    const b = el('button', { type: 'button', class: 'reset-view', title: 'Reset view', 'aria-label': 'Reset view' }, '⤢');
+    b.addEventListener('click', () => fitTo(sel.line));
+    return this.box = el('div', { class: 'maplibregl-ctrl maplibregl-ctrl-group' }, b);
+  },
+  onRemove() { this.box.remove(); },
+};
+map.addControl(resetControl, 'top-right');
 // Map credits sit top-right, clear of the time bar at the bottom.
 map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-right');
 
@@ -50,7 +62,9 @@ function writeHash() {
   if (sel.dir) p.set('dir', DIRS[sel.dir].key);
   history.replaceState(null, '', p.toString() ? `#${p}` : location.pathname);
 }
-function select({ line = sel.line, dir = sel.dir, fly = true } = {}) {
+let focus = null;   // the train picked from the list, shown with a ring
+function select({ line = sel.line, dir = sel.dir, fly = true, train = null } = {}) {
+  focus = train;
   const lineChanged = line !== sel.line;
   Object.assign(sel, { line, dir });
   writeHash();
@@ -61,15 +75,44 @@ function applySelection(fly) {
   for (const b of document.querySelectorAll('#line-chips .chip')) b.setAttribute('aria-pressed', String((b.dataset.line || null) === sel.line));
   for (const b of document.querySelectorAll('.dir-toggle .seg')) b.setAttribute('aria-pressed', String(dirFromKey(b.dataset.dir) === sel.dir));
   if (map.getLayer('network-focus')) map.setFilter('network-focus', sel.line ? ['==', ['get', 'id'], sel.line] : ['==', ['get', 'id'], '__none__']);
-  if (map.getLayer('network')) map.setPaintProperty('network', 'line-opacity', sel.line ? 0.35 : 1);
+  if (map.getLayer('network')) map.setPaintProperty('network', 'line-opacity', focus ? 0 : sel.line ? 0.35 : 1);
+  if (map.getLayer('stations')) map.setPaintProperty('stations', 'circle-opacity', focus ? 0.15 : 1);
+  for (const id of ['focus-ring', 'focus-label']) if (map.getLayer(id)) map.setFilter(id, ['==', ['get', 'train'], focus || '']);
   if (fly) fitTo(sel.line);
   if (latest) { renderLead(); renderSide(); render(currentT()); }
 }
 
-function fitTo(lineId) {
+/** From the list: show only the line the train is on right now, and mark where the train is. */
+function showTrain(rec) {
+  const leg = rec.legs?.[rec.cur_leg ?? 0];
+  if (!leg) return;
+  stopPlay();
+  setLive(true);
+  select({ line: leg.route, dir: null, train: rec.train });
+  document.querySelector('.map-wrap').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+const PADDING = { top: 60, bottom: 70, left: 30, right: 30 };
+function boundsOf(lineId) {
   const bounds = new maplibregl.LngLatBounds();
   for (const l of network.lines) if (!lineId || l.id === lineId) for (const p of l.paths) for (const c of p) bounds.extend(c);
-  if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: { top: 60, bottom: 70, left: 30, right: 30 }, duration: 600, maxZoom: 12 });
+  return bounds;
+}
+function fitTo(lineId) {
+  const bounds = boundsOf(lineId);
+  if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: PADDING, duration: 600, maxZoom: 12, bearing: 0, pitch: 0 });
+}
+/** The map stops at SEPTA's network: the full view is as far out, and as far sideways, as it goes. Depends on the map's shape. */
+function lockMap() {
+  const { clientWidth: w, clientHeight: h } = map.getContainer();
+  if (!w || !h) return;
+  map.setMaxBounds(null);
+  map.setMinZoom(0);
+  const cam = map.cameraForBounds(boundsOf(null), { padding: PADDING });
+  if (!cam) return;
+  const mid = maplibregl.MercatorCoordinate.fromLngLat(cam.center), world = 512 * 2 ** cam.zoom, dx = 0.52 * w / world, dy = 0.52 * h / world;
+  const corner = (x, y) => new maplibregl.MercatorCoordinate(x, y).toLngLat();
+  map.setMinZoom(cam.zoom - 0.03);
+  map.setMaxBounds([corner(mid.x - dx, mid.y + dy), corner(mid.x + dx, mid.y - dy)]);
 }
 
 // ---------- geometry over time ----------
@@ -231,7 +274,7 @@ function hookLayerTooltip(layer) {
 // ---------- numbers for the selection ----------
 
 /** Today's trips per line and direction, counted the same way as everywhere else on the site. */
-let today = {};
+let today = {}, checked = [];   // checked: today's trains with delays GPS doesn't confirm left out
 function countFor({ line = sel.line, dir = sel.dir } = {}) {
   const t = empty();
   for (const [k, v] of Object.entries(today)) { const [l, d] = k.split('|'); if ((!line || l === line) && (!dir || d === dir)) add(t, v); }
@@ -255,7 +298,7 @@ function missingTrains(match = legMatches) {
 
 function renderLead() {
   // One line or direction: each train is on it once. Everything together: count each train once.
-  const t = countFor(), { min, n } = sel.line || sel.dir ? { min: t.min, n: ran(t) } : minutesByTrain(Object.values(day.trains));
+  const t = countFor(), { min, n } = sel.line || sel.dir ? { min: t.min, n: ran(t) } : minutesByTrain(checked);
   const who = sel.line ? `${lineName(sel.line)} trains` : 'trains';
   setText('lead-top', `Added together, today’s ${sel.dir ? `${sel.dir.toLowerCase()} ` : ''}${who} ran late by`);
   setText('lead-big', n ? spanText(min) : '–');
@@ -277,8 +320,28 @@ function renderChips() {
   box.querySelector('.chip[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 
+/** A list row that works as a button, by mouse or keyboard. */
+function clickable(act, label, ...children) {
+  const li = el('li', { class: `clickable${label.includes(` ${focus} `) ? ' picked' : ''}`, tabindex: '0', role: 'button', title: label }, ...children);
+  li.addEventListener('click', act);
+  li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+  return li;
+}
+/** The picked train, above its line's numbers. */
+function focusCard() {
+  const rec = trains.find(t => t.train === focus);
+  if (!rec) return '';
+  const running = rec.status === 'running', first = rec.legs[0], last = rec.legs.at(-1);
+  const back = el('button', { type: 'button', class: 'seg' }, 'Show all lines');
+  back.addEventListener('click', () => select({ line: null, dir: null }));
+  return el('section', { class: 'focus-card' },
+    el('strong', {}, `Train #${rec.train}: ${running && rec.late_now != null ? `${Math.max(0, rec.late_now)} min late` : statusText(rec)}`),
+    el('p', {}, `${stopName(network, first.from)} to ${stopName(network, last.to)}`),
+    running ? el('p', {}, positionAt(rec, latest.updated_at) ? (rec.next ? `Next stop: ${rec.next}` : 'Ringed on the map') : 'SEPTA has no GPS for it right now') : '', back);
+}
+
 const latestRunning = (match, n) => trains.filter(t => t.status === 'running' && t.late_now != null && match(t)).sort((a, b) => b.late_now - a.late_now).slice(0, n);
-const runningRow = t => el('li', {}, el('span', { class: 'mini-dot', style: `--c:${band(t.late_now).color}` }), el('strong', {}, `${Math.max(0, t.late_now)} min`), ` #${t.train} · ${lineNames(t, network)}`);
+const runningRow = t => clickable(() => showTrain(t), `Show train ${t.train} on the map`, el('span', { class: 'mini-dot', style: `--c:${band(t.late_now).color}` }), el('strong', {}, `${Math.max(0, t.late_now)} min`), ` #${t.train} · ${lineNames(t, network)}`);
 
 function statBlock(dir) {
   const t = countFor({ dir }), D = DIRS[dir];
@@ -301,7 +364,7 @@ function statBlock(dir) {
 function renderSide() {
   const side = document.getElementById('side');
   if (sel.line) {
-    side.replaceChildren(el('div', { class: 'side-head' }, el('h2', {}, lineName(sel.line))), ...DIR_ORDER.filter(d => !sel.dir || d === sel.dir).map(statBlock),
+    side.replaceChildren(focus ? focusCard() : '', el('div', { class: 'side-head' }, el('h2', {}, lineName(sel.line))), ...DIR_ORDER.filter(d => !sel.dir || d === sel.dir).map(statBlock),
       el('p', { class: 'side-note' }, el('a', { href: `lines.html#line=${sel.line}` }, 'See the past month')));
     return;
   }
@@ -333,6 +396,12 @@ const liveBtn = document.getElementById('live');
 const playBtn = document.getElementById('play');
 const currentT = () => Number(slider.value);
 
+/** When the first train (of the selection) appears on the map. We open each day a day early, so its first check is no guide. */
+function firstTrain(match = () => true) {
+  const running = Object.values(day.trains).filter(t => t.path?.length && match(t));
+  return Math.min(latest.updated_at, ...running.map(t => Math.max(t.path[0].t, t.dep - 30 * 60)));
+}
+
 function setLive(on) {
   liveMode = on;
   liveBtn.setAttribute('aria-pressed', String(on));
@@ -343,7 +412,7 @@ liveBtn.addEventListener('click', () => { stopPlay(); setLive(true); });
 function stopPlay() { if (playTimer) { clearInterval(playTimer); playTimer = null; playBtn.textContent = '▶'; } }
 playBtn.addEventListener('click', () => {
   if (playTimer) return stopPlay();
-  if (currentT() >= Number(slider.max)) slider.value = slider.min;
+  if (currentT() >= Number(slider.max)) slider.value = firstTrain(trainMatches);
   setLive(false);
   playBtn.textContent = '❚❚';
   playTimer = setInterval(() => {
@@ -373,8 +442,9 @@ async function refresh() {
     rec.path = cleanTrail(rec.trail.filter(p => !isPlaceholder([p[1], p[2]]) && inCorridor([p[1], p[2]], rec.legs, network.stops)), rec.tracks);
     pathCache.set(`${latest.current}|${rec.train}`, { n: rec.trail.length, path: rec.path, tracks: rec.tracks });
   }
-  today = tallyDay(Object.values(day.trains));
-  slider.min = String(day.polls?.[0]?.[0] ?? latest.updated_at);
+  checked = confirmed(Object.values(day.trains), fromTrail(network.stops));
+  today = tallyDay(checked);
+  slider.min = String(firstTrain());
   slider.max = String(latest.updated_at);
   if (liveMode) slider.value = slider.max;
   renderBanner();
@@ -408,6 +478,8 @@ function addLayers() {
   // Minutes late, always shown for late trains (color is never the only cue).
   map.addLayer({ id: 'train-late', type: 'symbol', source: 'trains', layout: { 'text-field': ['get', 'late'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-offset': [0.9, 0], 'text-anchor': 'left', 'text-allow-overlap': true }, paint: { 'text-color': '#f0efec', 'text-halo-color': '#1a1a19', 'text-halo-width': 2 } });
   map.addLayer({ id: 'train-labels', type: 'symbol', source: 'trains', minzoom: 11, layout: { 'text-field': ['concat', '#', ['get', 'label']], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, -1.4], 'text-anchor': 'bottom' }, paint: { 'text-color': '#c3c2b7', 'text-halo-color': '#1a1a19', 'text-halo-width': 1.5 } });
+  map.addLayer({ id: 'focus-ring', type: 'circle', source: 'trains', filter: ['==', ['get', 'train'], ''], paint: { 'circle-radius': 17, 'circle-opacity': 0, 'circle-stroke-color': '#f0efec', 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'focus-label', type: 'symbol', source: 'trains', filter: ['==', ['get', 'train'], ''], layout: { 'text-field': ['concat', '#', ['get', 'label']], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-offset': [0, -1.7], 'text-anchor': 'bottom', 'text-allow-overlap': true }, paint: { 'text-color': '#f0efec', 'text-halo-color': '#1a1a19', 'text-halo-width': 2 } });
   hookLayerTooltip('train-hit');
   hookLayerTooltip('trail-hit');
   map.getCanvas().addEventListener('mouseleave', hideTooltip);
@@ -419,6 +491,8 @@ async function start() {
   network = await getJson('static/network.json');
   readHash();
   // The numbers don't wait for the map: it draws whatever has arrived once its own tiles are ready.
+  lockMap();
+  map.on('resize', lockMap);
   const mapReady = new Promise(r => (map.loaded() ? r() : map.on('load', r))).then(() => { addLayers(); applySelection(true); });
   try {
     await refresh();

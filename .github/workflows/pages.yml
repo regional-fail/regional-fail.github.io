@@ -42,7 +42,7 @@ jobs:
           cp -r site/. _site/
           rm -f _site/build_network.mjs _site/build_images.mjs _site/build_commute.mjs _site/build_lines.mjs
           mkdir -p _site/lib
-          cp logger/lib/summary.mjs logger/lib/classify.mjs logger/lib/rules.mjs logger/lib/geo.mjs logger/lib/commute.mjs logger/lib/tally.mjs _site/lib/
+          cp logger/lib/summary.mjs logger/lib/classify.mjs logger/lib/rules.mjs logger/lib/geo.mjs logger/lib/commute.mjs logger/lib/tally.mjs logger/lib/verify.mjs logger/lib/stops.mjs logger/lib/time.mjs _site/lib/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

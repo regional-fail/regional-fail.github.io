@@ -5,7 +5,7 @@ import { tallyDay, minutesByTrain, outOfTen, clearlyApart, empty } from '../logg
 const leg = (status, late_final = null) => ({ route: 'PAO', dir: 'Inbound', status, late_final });
 test('every judged trip lands in one bucket; the rest are left out', () => {
   const t = tallyDay([{ legs: [leg('done', 5), leg('done', 6), leg('done', 15), leg('done', 16), leg('ghost'), leg('partial', 2)] }, { legs: [leg('running', 9), leg('unknown'), leg('done', null), leg('upcoming')] }]);
-  assert.deepEqual(t['PAO|Inbound'], { on: 1, late: 2, very: 1, none: 2, min: 42 });
+  assert.deepEqual(t['PAO|Inbound'], { on: 1, late: 2, very: 1, none: 2, min: 42, long: 0 });
 });
 test('a train that crosses onto a second line adds its delay once', () => {
   const through = { legs: [leg('done', 9), { ...leg('done', 12), route: 'TRE', dir: 'Outbound' }] };

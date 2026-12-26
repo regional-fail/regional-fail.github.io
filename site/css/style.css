@@ -199,3 +199,25 @@ button { font: inherit; }
 /* Four menu items on one line on a phone. */
 .nav a { white-space: nowrap; }
 @media (max-width: 480px) { .nav { gap: 2px; } .nav a { font-size: 13px; padding: 8px 7px; letter-spacing: -0.01em; } }
+
+/* ---------- long delays ---------- */
+.row.five { grid-template-columns: minmax(150px, 1fr) minmax(150px, 1.4fr) 66px 92px 92px; }
+.longest { margin: 0 4px 14px; padding: 12px; background: var(--surface); border-radius: 10px; font-size: 13px; color: var(--ink-2); }
+.longest b { color: var(--ink); font-size: 14px; }
+.longest ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.longest li { display: flex; gap: 12px; padding: 4px 0; }
+.longest li strong { color: var(--ink); min-width: 52px; }
+.lines .verdict + .verdict { margin-top: -8px; }
+@media (max-width: 640px) { .row.five { grid-template-columns: 1fr 1fr 1fr; } .row.five > :first-child { grid-column: 1 / -1; } }
+
+/* ---------- picked train ---------- */
+.focus-card { padding: 12px 14px; margin-bottom: 14px; background: var(--surface-3); border-radius: 10px; }
+.focus-card strong { font-size: 17px; color: var(--ink); }
+.focus-card p { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); }
+.focus-card .seg { margin-top: 10px; }
+.mini-list li.picked { outline: 2px solid var(--ink-2); }
+.mini-list li.clickable:focus-visible { outline: 2px solid var(--ink); }
+.maplibregl-ctrl-group button.reset-view { font-size: 18px; line-height: 1; color: #333; }
+/* The whole time bar fits on a phone. */
+.timebar input[type="range"] { min-width: 0; }
+@media (max-width: 480px) { .timebar { gap: 6px; } .time-label { min-width: 0; font-size: 12px; white-space: nowrap; } .live-btn { padding-left: 9px; padding-right: 9px; white-space: nowrap; } }

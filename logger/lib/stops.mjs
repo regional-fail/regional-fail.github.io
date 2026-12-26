@@ -59,7 +59,7 @@ export function stationTimes(trail, calls) {
  * SEPTA drops trains from its feed about a mile before their last stop. If tracking ended that close, estimate the final
  * arrival as the average of two readings: SEPTA's last reported delay (runs ~2 min late, because the timetable is padded
  * before the last stop) and last seen + 2 min per km to go (runs ~1.5 min early). Checked against trains whose arrival
- * GPS does show, the average is unbiased. Otherwise null.
+ * GPS does show, the average is unbiased. If the two are more than 10 minutes apart, one of them is wrong: null.
  */
 export function finalArrival(trail, call) {
   const p = trail.filter(x => x[0] <= call.sched + LATEST).at(-1);
@@ -67,6 +67,7 @@ export function finalArrival(trail, call) {
   const { km } = closest(p, p, call.lat, call.lon);
   if (km > FINAL_KM) return null;
   const bySepta = Math.max(p[0], call.sched + Math.max(0, p[3]) * 60), bySpeed = p[0] + km * 120;
+  if (Math.abs(bySepta - bySpeed) > 10 * 60) return null;   // SEPTA's delay and the train's position contradict each other
   const arr = (bySepta + bySpeed) / 2;
   return { arr, dep: arr };
 }

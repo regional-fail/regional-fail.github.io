@@ -27,8 +27,8 @@ const days = n => `${n} day${n === 1 ? '' : 's'}`;
 const signed = n => (n > 0 ? `+${n} min` : n < 0 ? `${-n} min early` : 'on the dot');
 
 const frame = () => inFrame(data.days, pick);
-/** Trains to choose from: the timetable for the kind of days picked, even if the time frame itself is empty. */
-const offered = (from, to) => departures(inFrame(data.days, { dows: pick.dows }), from, to);
+/** Trains to choose from: SEPTA's regular timetable for the kind of days picked. */
+const offered = (from, to) => departures(data.timetable, pick.dows, from, to);
 
 function options(select, list, value, prompt) {
   select.replaceChildren(el('option', { value: '' }, prompt), ...list.map(([v, label]) => el('option', { value: v }, label)));

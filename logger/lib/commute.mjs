@@ -32,10 +32,12 @@ export function inFrame(days, { range = 'all', start = null, end = null, dows = 
   return days.filter(d => (!from || d.date >= from) && (!to || d.date <= to) && dows.includes(dow(d.date)));
 }
 
-/** Departure times offered between two stations: a regular weekday timetable if any weekday is included, else the latest day's. */
-export function departures(days, from, to) {
-  const last = days.filter(d => d.weekday).at(-1) || days.at(-1);
-  return last ? between(last, from, to).map(s => ({ dep: s.dep, arr: s.arr })) : [];
+/** Times to choose from between two stations, from SEPTA's regular timetable (see timetable.mjs): weekday times if any weekday is picked. */
+export function departures(timetable, dows, from, to) {
+  const kinds = dows.some(d => d >= 1 && d <= 5) ? ['weekday'] : [dows.includes(6) && 'saturday', dows.includes(0) && 'sunday'].filter(Boolean);
+  const byTime = new Map();
+  for (const k of kinds) for (const s of between({ trains: timetable[k] || [] }, from, to)) if (!byTime.has(s.dep)) byTime.set(s.dep, { dep: s.dep, arr: s.arr });
+  return [...byTime.values()].sort((a, b) => a.dep - b.dep);
 }
 
 /**
