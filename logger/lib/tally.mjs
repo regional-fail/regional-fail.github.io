@@ -6,6 +6,8 @@ export const BUCKETS = ['on', 'late', 'very', 'none'];   // 0-5 min, 6-15, 16+, 
 export const empty = () => ({ on: 0, late: 0, very: 0, none: 0, min: 0 });   // min = minutes late, added up
 
 export function bucketOf(leg) {
+  // A live trip (it has a check count) judged "cut short" before we tracked GPS evidence: we can't tell. Archived days are re-scored instead.
+  if (leg.status === 'partial' && leg.polls != null && leg.located == null) return null;
   if (leg.status === 'ghost' || leg.status === 'partial') return 'none';
   return leg.status === 'done' && leg.late_final != null ? kindOf(leg.late_final) : null;
 }

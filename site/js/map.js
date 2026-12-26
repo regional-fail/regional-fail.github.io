@@ -4,7 +4,7 @@ import {
   loadLive, getJson, fmtTime, band, GHOST_COLOR, statusText, lineNames, stopName,
   setText, el, renderFreshness, DIRS, DIR_ORDER, dirFromKey,
 } from './common.js';
-import { tallyDay, minutesByTrain, empty, add, share, trips, ran } from '../lib/tally.mjs';
+import { tallyDay, bucketOf, minutesByTrain, empty, add, share, trips, ran } from '../lib/tally.mjs';
 import { tenTrains, key, spanText } from './show.js';
 import { inCorridor, isPlaceholder } from '../lib/geo.mjs';
 import { measure, cleanTrail, along, tracksFor } from './trails.js';
@@ -242,6 +242,18 @@ const pct = t => (trips(t) ? `${Math.round(100 * share(t))}%` : '–');
 const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
 const ghostTag = kind => (kind === 'skipped' ? 'cut short' : kind === 'inferred' ? 'never showed up' : 'canceled');
 
+/** Trains canceled or cut short, one row each, by the same rule as the ten-train picture. */
+function missingTrains(match = legMatches) {
+  const out = [];
+  for (const rec of trains) {
+    const leg = (rec.legs || []).find(l => match(l) && bucketOf(l) === 'none');
+    if (!leg) continue;
+    const whole = rec.status === 'ghost';
+    out.push({ rec, leg: whole ? null : leg, dep: whole ? rec.dep : leg.dep, kind: whole ? rec.ghost : leg.ghost || 'skipped' });
+  }
+  return out.sort((a, b) => a.dep - b.dep);
+}
+
 function renderLead() {
   // One line or direction: each train is on it once. Everything together: count each train once.
   const t = countFor(), { min, n } = sel.line || sel.dir ? { min: t.min, n: ran(t) } : minutesByTrain(Object.values(day.trains));
@@ -272,7 +284,7 @@ const runningRow = t => el('li', {}, el('span', { class: 'mini-dot', style: `--c
 function statBlock(dir) {
   const t = countFor({ dir }), D = DIRS[dir];
   const here = l => l.dir === dir && (!sel.line || l.route === sel.line);
-  const missing = ghostsAt(Infinity).filter(g => (g.leg ? here(g.leg) : g.rec.legs.some(here)));
+  const missing = missingTrains(here);
   const running = latestRunning(r => r.legs?.some(here), 3);
   const block = el('section', { class: `dir-block ${D.key}` },
     el('header', { class: 'dir-head' },
@@ -294,7 +306,7 @@ function renderSide() {
       el('p', { class: 'side-note' }, el('a', { href: `lines.html#line=${sel.line}` }, 'See the past month')));
     return;
   }
-  const running = latestRunning(trainMatches, 6), missing = ghostsAt(Infinity);
+  const running = latestRunning(trainMatches, 6), missing = missingTrains();
   side.replaceChildren(
     el('h2', {}, 'Latest trains right now'),
     el('ul', { class: 'mini-list' }, ...(running.length ? running.map(runningRow) : [el('li', { class: 'empty' }, 'No trains running.')])),

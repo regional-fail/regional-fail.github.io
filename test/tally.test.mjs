@@ -11,6 +11,10 @@ test('a train that crosses onto a second line adds its delay once', () => {
   const through = { legs: [leg('done', 9), { ...leg('done', 12), route: 'TRE', dir: 'Outbound' }] };
   assert.deepEqual(minutesByTrain([through, { legs: [leg('done', -2)] }, { legs: [leg('done', 9), leg('running', 9)] }, { legs: [leg('ghost')] }]), { min: 12, n: 2 });
 });
+test('a live trip called cut short without GPS evidence is left out', () => {
+  const t = tallyDay([{ legs: [{ ...leg('partial'), polls: 9 }, { ...leg('partial'), polls: 9, located: 4 }, leg('partial')] }]);
+  assert.equal(t['PAO|Inbound'].none, 2);
+});
 test('out of ten always adds up to ten', () => {
   for (const [on, late, very, none] of [[686, 228, 62, 24], [1, 1, 1, 0], [1, 0, 0, 0], [33, 33, 33, 1]]) assert.equal(Object.values(outOfTen({ on, late, very, none })).reduce((a, b) => a + b), 10);
   assert.equal(outOfTen(empty()), null);
