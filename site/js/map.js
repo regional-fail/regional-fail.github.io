@@ -2,14 +2,13 @@
 // Pick a line (chips) and a direction (toggle) to focus; the URL hash keeps the choice (#line=PAO&dir=in).
 import {
   loadLive, getJson, fmtTime, band, GHOST_COLOR, statusText, lineNames, stopName,
-  setText, el, renderFreshness, DIRS, DIR_ORDER, dirFromKey,
+  setText, el, renderFreshness, everyMinute, DIRS, DIR_ORDER, dirFromKey,
 } from './common.js';
 import { tallyDay, bucketOf, minutesByTrain, empty, add, share, trips, ran } from '../lib/tally.mjs';
 import { tenTrains, key, spanText } from './show.js';
 import { inCorridor, isPlaceholder } from '../lib/geo.mjs';
 import { measure, cleanTrail, along, tracksFor } from './trails.js';
 
-const REFRESH_MS = 60_000;
 const LEVEL_COLOR = { Light: 'var(--good)', Moderate: 'var(--warning)', Heavy: 'var(--serious)', Gridlock: 'var(--critical)' };
 const LEVEL_QUIP = {
   Light: 'Suspiciously smooth.',
@@ -428,9 +427,9 @@ async function start() {
     setText('traffic-detail', 'The logger hasn’t produced data yet. Check back in a few minutes.');
     console.error(e);
   }
+  everyMinute(() => refresh().catch(console.error));   // even if the map's tiles never load
+  setInterval(() => latest && renderFreshness(latest.updated_at), 30_000);
   await mapReady;
   window.addEventListener('hashchange', () => { readHash(); applySelection(true); });
-  setInterval(() => refresh().catch(console.error), REFRESH_MS);
-  setInterval(() => latest && renderFreshness(latest.updated_at), 30_000);
 }
 start();

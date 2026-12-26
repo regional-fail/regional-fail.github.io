@@ -19,6 +19,14 @@ export async function getJson(url) {
   return res.json();
 }
 
+/** Run a refresh every minute, but only while someone is looking. Coming back to the tab refreshes right away. */
+export function everyMinute(fn) {
+  let last = Date.now();
+  const run = () => { if (!document.hidden) { last = Date.now(); fn(); } };
+  setInterval(run, 60_000);
+  document.addEventListener('visibilitychange', () => { if (Date.now() - last >= 60_000) run(); });
+}
+
 /** How old the live data is. Over 10 minutes we say so on the page, in plain words. */
 export const STALE_AFTER = 10 * 60;
 export function freshness(updatedAt) {

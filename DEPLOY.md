@@ -13,6 +13,7 @@ The website and archive live on a **public** GitHub repo (free Pages + Actions).
 | `yearly-release.yml` | GitHub Actions | Jan 2 | Publishes last year's data as a GitHub Release |
 
 No commits happen during the day. Health check: https://regional-fail.regional-fail.workers.dev/health (polls in the last 24 h vs. 1,440 expected).
+The "Health check" workflow (`.github/workflows/health.yml`) runs hourly and fails, so GitHub sends an email, if the logger stops, SEPTA's feed is down for 30 minutes, a day can't be closed out (`stuck_days` in `/health`), the archive falls behind, or the site doesn't load.
 
 Redeploy the Worker after changing `logger/lib` or `worker/`:
 

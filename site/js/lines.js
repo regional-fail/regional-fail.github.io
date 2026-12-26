@@ -1,5 +1,5 @@
 // Lines: every line counted the same way, least on time first.
-import { getJson, LIVE_BASE, el, setText, renderFreshness, DIR_ORDER, DIRS } from './common.js';
+import { getJson, LIVE_BASE, el, setText, renderFreshness, everyMinute, DIR_ORDER, DIRS } from './common.js';
 import { inFrame } from '../lib/commute.mjs';
 import { tallyDay, empty, add, share, trips, ran, clearlyApart } from '../lib/tally.mjs';
 import { tenTrains, key } from './show.js';
@@ -68,7 +68,7 @@ for (const b of document.querySelectorAll('[data-range]')) b.addEventListener('c
   render();
   if (range === 'today') refreshToday().catch(e => { console.error(e); setText('dates', 'Couldn’t load today’s trains. Try again in a minute.'); });
 });
-setInterval(() => { if (range === 'today') refreshToday().catch(console.error); }, 60_000);
+everyMinute(() => { if (range === 'today') refreshToday().catch(console.error); });
 
 (async () => {
   const [network, saved] = await Promise.all([getJson('static/network.json'), getJson('static/lines.json')]);

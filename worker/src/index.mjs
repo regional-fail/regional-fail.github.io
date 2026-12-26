@@ -13,6 +13,7 @@ import { addDays, currentServiceDate } from '../../logger/lib/time.mjs';
 
 const KEEP_ARCHIVES_DAYS = 14;
 const SCHEDULE_CHECK_SECONDS = 3600;
+const RETRY_SECONDS = 900;   // a day that couldn't be closed out is tried again after this
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
 const sec = () => Math.floor(Date.now() / 1000);
 
@@ -178,25 +179,48 @@ export class Tracker extends DurableObject {
       this.saveMeta(s);
     }
 
-    // Finalize days that are over.
-    for (const s of states) {
-      if (s.date >= current || now <= lastArrival(s) + FINALIZE_AFTER) continue;
-      const { record, traces } = finalizeDay(s, now, net.routes, net.stops);
-      this.sql.exec('INSERT OR REPLACE INTO archive_gz (date, record, traces, created) VALUES (?, ?, ?, ?)', s.date, await gzip(JSON.stringify(record)), await gzip(JSON.stringify(traces)), now);
-      this.sql.exec('DELETE FROM trains WHERE date = ?', s.date);
-      this.sql.exec('DELETE FROM meta WHERE date = ?', s.date);
-      this.states.delete(s.date);
-      this.out.days.delete(s.date);
-    }
+    // The live site comes first. From here on, each step fails on its own: a problem is logged and never stops the rest.
+    try {
+      this.buildOutputs(current, now, feeds, net);
+    } catch (e) { this.logError(now, 'outputs', e.stack || e.message); }
+    await this.closeDays(states, current, now, net, checkSchedules);
     this.sql.exec('DELETE FROM archive_gz WHERE created < ?', now - KEEP_ARCHIVES_DAYS * 86400);
     this.sql.exec('DELETE FROM polls WHERE t < ?', now - 3 * 86400);
 
-    // Prepare the responses the site reads (served from memory until the next poll).
-    this.buildOutputs(current, now, feeds, net);
     this.kvSet('last_poll', { t: now, trains: tv.ok ? tv.data.length : null, ok: Object.fromEntries(Object.entries(feeds).map(([k, v]) => [k, v.ok])),
       feed_ms: Object.fromEntries(Object.entries(feeds).map(([k, v]) => [k, v.ms])), poll_ms: Date.now() - started, rows_written: written,
       sql_usage: Object.fromEntries(Object.entries(this.sqlUsage).map(([k, v]) => [k, v - usageBefore[k]])) });
     return { ok: true, t: now, written };
+  }
+
+  /**
+   * Archive days that are over. A day's data is deleted only after its archive is saved. If that fails, the day is kept,
+   * reported by /health as stuck, and tried again (also once it is older than yesterday: `old` looks for those, hourly).
+   */
+  async closeDays(states, current, now, net, old) {
+    const stuck = this.kvGet('stuck_days', {}), was = JSON.stringify(stuck);
+    const dates = states.map(s => s.date).filter(d => d < current);
+    if (old) for (const r of this.sql.exec('SELECT date FROM meta WHERE date < ? ORDER BY date', addDays(current, -1)).toArray()) dates.push(r.date);
+    for (const date of dates) {
+      if (stuck[date] && now - stuck[date].t < RETRY_SECONDS) continue;
+      try {
+        const s = this.loadState(date);
+        if (now <= lastArrival(s) + FINALIZE_AFTER) continue;
+        const { record, traces } = finalizeDay(s, now, net.routes, net.stops);
+        const [r, t] = [await gzip(JSON.stringify(record)), await gzip(JSON.stringify(traces))];
+        this.sql.exec('INSERT OR REPLACE INTO archive_gz (date, record, traces, created) VALUES (?, ?, ?, ?)', date, r, t, now);
+        this.sql.exec('DELETE FROM trains WHERE date = ?', date);
+        this.sql.exec('DELETE FROM meta WHERE date = ?', date);
+        this.states.delete(date);
+        this.out.days.delete(date);
+        delete stuck[date];
+      } catch (e) {
+        stuck[date] = { t: now, error: String(e.message).slice(0, 300) };
+        this.logError(now, 'close day', `${date}: ${e.stack || e.message}`);
+        if (date < addDays(current, -1)) this.states.delete(date);   // don't hold old days in memory between tries
+      }
+    }
+    if (JSON.stringify(stuck) !== was) this.kvSet('stuck_days', stuck);
   }
 
   buildOutputs(current, now, feeds, net) {
@@ -246,11 +270,12 @@ export class Tracker extends DurableObject {
     if (this.env.ALLOW_DEBUG === '1' && url.pathname === '/__debug/poll') return json(await this.safePoll());
     if (url.pathname === '/health') {
       const last = this.kvGet('last_poll');
-      if (!this.healthPolls) this.healthPolls = this.sql.exec('SELECT t FROM polls WHERE t > ? AND ok = 1', now - 86400).toArray().map(p => p.t);
+      if (!this.healthPolls) this.healthPolls = this.sql.exec('SELECT t FROM polls WHERE t > ? AND ok = 1 ORDER BY t', now - 86400).toArray().map(p => p.t);
       this.healthPolls = this.healthPolls.filter(t => t > now - 86400);
       const polls24h = this.healthPolls.length;
       const healthy = !!last && now - last.t < 180;
       return json({ healthy, now, last_poll: last, minutes_since_last_poll: last ? Math.floor((now - last.t) / 60) : null, last_failure: this.kvGet('last_failure'),
+        last_ok_poll: this.healthPolls.at(-1) ?? null, stuck_days: this.kvGet('stuck_days', {}),
         polls_last_24h: polls24h, expected_last_24h: 1440, open_days: [...this.states.keys()], recent_errors: this.kvGet('errors', []).slice(-10),
         sql_usage: { since: this.startedAt, ...this.sqlUsage } }, healthy ? 200 : 503);
     }
